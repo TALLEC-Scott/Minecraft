@@ -216,7 +216,10 @@ std::string Recorder::summary(const std::string& label, double seconds, int chun
       << " meshQueuedPerFrame=" << avg([](const Frame& f) { return f.meshQueued; })
       << " deferredPerFrame=" << avg([](const Frame& f) { return f.uploadsDeferred; });
     o.precision(0);
-    o << " maxUploadBytes=" << percentile(col([](const Frame& f) { return f.uploadBytes; }), 100);
+    o << " maxUploadBytes=" << percentile(col([](const Frame& f) { return f.uploadBytes; }), 100)
+      << " backlogBytes=" << avg([](const Frame& f) { return f.backlogBytes; })
+      << " maxBacklogBytes=" << percentile(col([](const Frame& f) { return f.backlogBytes; }), 100)
+      << " budgetBytes=" << avg([](const Frame& f) { return f.budgetBytes; });
     o.precision(2);
     // Main-thread ms per frame by section (they add up to `busy`), then the
     // nested zones inside them.

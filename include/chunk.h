@@ -21,6 +21,7 @@
 #include "sparse_skylight.h"
 #include "TerrainGenerator.h"
 #include "biome_tint.h"
+#include "upload_budget.h"
 
 static constexpr int NUM_SECTIONS = CHUNK_HEIGHT / 16;
 
@@ -70,29 +71,14 @@ void computeSkyLightData(Cube* blocks, uint8_t* skyLight, int maxSolidY);
 // computeBlockLightData moved to light_propagation.h so the tests (which
 // can't link the GL-dependent chunk.cpp) can call it via the test target.
 
-// Per-frame budget for chunk mesh bytes sent to the GPU (Chunk::uploadMesh).
-// WebGL (Chrome/ANGLE) moves a new buffer's data at the first draw that uses
-// it, so a burst of large re-meshes (a jungle chunk is ~250 KB) stalls that
-// frame's draws; spreading uploads over frames keeps frame times even.
-// World::render refills it each frame and draws front to back, so the
-// nearest chunks upload first; ChunkManager's flush of meshes for chunks
-// out of view only gets what the previous frame's render left over. An
-// upload is allowed while the budget is positive, so one larger than the
-// whole budget still goes through. Desktop drivers absorb bursts: no limit.
+// Chunk mesh upload budget (upload_budget.h): web only, desktop drivers
+// absorb upload bursts.
 #ifdef __EMSCRIPTEN__
 constexpr long long MESH_UPLOAD_BUDGET_BYTES = 256LL * 1024;
 #else
-constexpr long long MESH_UPLOAD_BUDGET_BYTES = 1LL << 40;
+constexpr long long MESH_UPLOAD_BUDGET_BYTES = MeshUploadBudget::UNLIMITED;
 #endif
-struct MeshUploadBudget {
-    long long bytes = MESH_UPLOAD_BUDGET_BYTES; // left this frame
-    long long flushUsed = 0;                    // spent by the out-of-view flush since the last refill
-    void refill() {
-        bytes = MESH_UPLOAD_BUDGET_BYTES - flushUsed;
-        flushUsed = 0;
-    }
-};
-inline MeshUploadBudget g_uploadBudget;
+inline MeshUploadBudget g_uploadBudget{MESH_UPLOAD_BUDGET_BYTES};
 
 class Chunk {
   public:
@@ -361,6 +347,7 @@ class Chunk {
     // their ~hundreds-of-KB mesh data would sit in CPU memory forever).
     int framesSinceRender = 0;
     bool hasPendingMesh() const { return pendingMesh.ready; }
+    size_t pendingUploadBytes() const { return pendingMesh.ready ? pendingMesh.uploadBytes() : 0; }
     // Per-section dirty bitmask: bit i is set when section i needs a
     // mesh rebuild. Starts 0xFF (all dirty) so the initial full build
     // happens. Cleared to 0 after uploadMesh. Block edits set only the

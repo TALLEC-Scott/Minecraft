@@ -1201,7 +1201,7 @@ void Chunk::uploadMesh() {
     const size_t bytes = m.uploadBytes();
     g_frame.meshUploads++;
     g_frame.meshUploadBytes += bytes;
-    g_uploadBudget.bytes -= static_cast<long long>(bytes);
+    g_uploadBudget.spend(static_cast<long long>(bytes));
 
     // --- Opaque VBO/VAO (int16 positions, 12-byte PackedVertex) ---
     // Opaque cube-face indices first, then cross-plant indices. Render
@@ -1314,11 +1314,11 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
     // so they get the frame's upload budget; the rest keep drawing their
     // previous mesh and upload on a later frame.
     if (pendingMesh.ready) {
-        if (g_uploadBudget.bytes > 0)
+        if (g_uploadBudget.allows())
             uploadMesh();
         else
             g_frame.uploadsDeferred++;
-    } else if (isMeshDirty() && !meshBuildInFlight && g_frame.meshBuildBudget > 0 && g_uploadBudget.bytes > 0) {
+    } else if (isMeshDirty() && !meshBuildInFlight && g_frame.meshBuildBudget > 0 && g_uploadBudget.allows()) {
         buildMesh(nc);
         uploadMesh();
         g_frame.meshBuildBudget--;

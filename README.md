@@ -245,11 +245,11 @@ Result fields (all per frame, averaged over the measured frames unless noted):
 - `tris chunksRendered chunksLoaded`: chunk triangles drawn, chunks drawn, chunks loaded (count at the end).
 - `meshUploadsPerFrame uploadBytesPerFrame`: chunk mesh uploads and their bytes. `glBufferBytesPerFrame glTexUploadsPerFrame`: all buffer bytes and texture uploads sent through WebGL.
 - `syncMeshPerFrame integratedPerFrame meshQueuedPerFrame`: main-thread mesh rebuilds, generated chunks integrated (light propagation), and async mesh jobs queued (each one snapshots blocks and borders on the main thread).
-- `deferredPerFrame maxUploadBytes`: visible chunks whose new mesh waited for the per-frame upload budget, and the most mesh bytes uploaded in one frame. On the web, chunk uploads are capped at 256 KB per frame (`MESH_UPLOAD_BUDGET_BYTES`, `chunk.h`), nearest chunks first, because Chrome/ANGLE moves a new buffer's data at the first draw that uses it and a burst of large meshes stalls that frame.
+- `deferredPerFrame maxUploadBytes backlogBytes maxBacklogBytes budgetBytes`: visible chunks whose new mesh waited for the upload budget, the most mesh bytes uploaded in one frame, the built meshes waiting for upload, and the frame's budget. On the web, chunk uploads are spread over frames, nearest chunks first (`upload_budget.h`), because Chrome/ANGLE moves a new buffer's data at the first draw that uses it and a burst of large meshes stalls that frame. The budget is 256 KB per frame, or the backlog / 20 when that is more, so the upload rate keeps up with the mesh workers during loading. Above a 64 MB backlog there is no limit.
 - `s.<section>`: main-thread ms per frame by main-loop section. These add up to `busy`: `pre player world sky terrain entities clouds effects hand ui swap`.
 - `z.<zone>`: nested zones inside those sections. `chunkUpdate` and `drain` (inside `world`), `cull opaque torches liquid` (inside `terrain`), `upload syncMesh` (wherever they run).
 - `worst.*`: the section breakdown of the frame with the largest `busy`.
-- Trailing fields echo the setup: seed, pose, mesher flags, how long the settle took, canvas size, devicePixelRatio and core count.
+- Trailing fields echo the setup: seed, pose, mesher flags, `loadMs` (from staging the world to settled), how long the settle took, canvas size, devicePixelRatio, core count and wasm heap size (`heapMB`). With `fly=`, the camera only starts moving once the scene has settled.
 
 For debugging the harness itself, desktop builds accept the same query with `--webbench "seed=42&at=-2936,100,-248&yaw=45&pitch=-20&bench=15"`. That run has no WebGL call counts or GPU timer, and its timings don't stand in for the browser's.
 

@@ -333,6 +333,7 @@ else()
         tests/test_audio_assets.cpp
         tests/test_web_bench.cpp
         tests/test_mesh_upload.cpp
+        tests/test_upload_budget.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp

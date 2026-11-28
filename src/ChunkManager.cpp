@@ -96,6 +96,7 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
     constexpr int STALE_FRAMES = 20;
     constexpr int FLUSH_BUDGET = 16; // cap per-frame uploads to avoid stalls
     int flushed = 0;
+    long long backlog = 0; // built meshes still waiting after the flush
     {
         ZoneScopedN("ChunkMgr::staleMeshScan");
         for (auto it = chunksWithPendingMesh.begin(); it != chunksWithPendingMesh.end();) {
@@ -106,20 +107,23 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
                 continue;
             }
             cIt->second.framesSinceRender++;
+            auto bytes = static_cast<long long>(cIt->second.pendingUploadBytes());
             // Out-of-view meshes only use what the last render left of the
-            // upload budget (g_uploadBudget, chunk.h): visible ones come first.
-            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET &&
-                g_uploadBudget.bytes > 0) {
-                long long before = g_uploadBudget.bytes;
-                cIt->second.uploadMesh();
-                g_uploadBudget.flushUsed += before - g_uploadBudget.bytes;
+            // upload budget (upload_budget.h): visible ones come first.
+            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET && g_uploadBudget.allows()) {
+                cIt->second.uploadMesh(); // spends `bytes`
+                g_uploadBudget.flushUsed += bytes;
                 flushed++;
                 it = chunksWithPendingMesh.erase(it);
             } else {
+                backlog += bytes;
                 ++it;
             }
         }
     }
+    // The next refill sizes the budget from what is waiting.
+    g_uploadBudget.backlog = backlog;
+    g_frame.uploadBacklogBytes = backlog;
 
     // Sample memory once per second (totalChunkMemory iterates all chunks,
     // not cheap enough for per-frame).

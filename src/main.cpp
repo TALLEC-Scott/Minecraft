@@ -784,6 +784,7 @@ EM_JS(int, wb_canvas_w_js, (), { return Module["canvas"] ? Module["canvas"].widt
 EM_JS(int, wb_canvas_h_js, (), { return Module["canvas"] ? Module["canvas"].height : 0; });
 EM_JS(double, wb_dpr_js, (), { return window.devicePixelRatio || 1; });
 EM_JS(int, wb_cores_js, (), { return navigator.hardwareConcurrency || 0; });
+EM_JS(int, wb_heap_mb_js, (), { return typeof wasmMemory !== "undefined" ? (wasmMemory.buffer.byteLength >>> 20) : 0; });
 
 EM_JS(void, wb_publish_js, (const char* line), {
     window["webbenchResult"] = UTF8ToString(line);
@@ -817,8 +818,8 @@ static std::vector<double> webbenchJsGpuSamples() {
 }
 static std::string webbenchPageInfo() {
     char buf[128];
-    std::snprintf(buf, sizeof buf, "platform=web canvas=%dx%d dpr=%.2f cores=%d", wb_canvas_w_js(), wb_canvas_h_js(),
-                  wb_dpr_js(), wb_cores_js());
+    std::snprintf(buf, sizeof buf, "platform=web canvas=%dx%d dpr=%.2f cores=%d heapMB=%d", wb_canvas_w_js(),
+                  wb_canvas_h_js(), wb_dpr_js(), wb_cores_js(), wb_heap_mb_js());
     return buf;
 }
 static void webbenchPublish(const std::string& line) {
@@ -851,7 +852,7 @@ struct WebBenchRun {
     webbench::Frame cur;
     bool frameMeasured = false, prevMeasured = false;
     double frameStart = 0, lapT = 0;
-    double settleStart = 0, measureStart = 0, settledAfter = 0;
+    double stageStart = 0, settleStart = 0, measureStart = 0, settledAfter = 0, loadSeconds = 0;
     int idleFrames = 0;
     bool timedOut = false;
 
@@ -898,6 +899,8 @@ struct WebBenchRun {
         cur.chunksIntegrated = f.chunksIntegrated;
         cur.meshQueued = f.meshBuildsQueued;
         cur.uploadsDeferred = f.uploadsDeferred;
+        cur.backlogBytes = static_cast<double>(f.uploadBacklogBytes);
+        cur.budgetBytes = static_cast<double>(std::min(f.uploadBudgetBytes, MeshUploadBudget::HARD_BACKLOG_BYTES));
         cur.uploadBytes = static_cast<double>(f.meshUploadBytes);
         cur.chunkDrawCalls = f.opaqueDrawCalls + f.waterDrawCalls;
         cur.tris = f.opaqueTriangles + f.waterTriangles;
@@ -928,10 +931,10 @@ struct WebBenchRun {
         char buf[512];
         std::snprintf(buf, sizeof buf,
                       "seed=%u at=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f rd=%d fancy=%d greedy=%d cave=%d fly=%.1f "
-                      "uncapped=%d glcount=%d settled=%.1fs%s",
+                      "uncapped=%d glcount=%d loadMs=%.0f settled=%.1fs%s",
                       opt.seed, opt.eye.x, opt.eye.y, opt.eye.z, opt.yaw, opt.pitch, rd, g_fancyLeaves ? 1 : 0,
                       g_greedyMeshing ? 1 : 0, g_caveCulling ? 1 : 0, opt.fly, opt.uncapped ? 1 : 0,
-                      opt.glCount ? 1 : 0, settledAfter, timedOut ? "(timeout)" : "");
+                      opt.glCount ? 1 : 0, loadSeconds * 1000.0, settledAfter, timedOut ? "(timeout)" : "");
         return std::string(buf) + " " + webbenchPageInfo();
     }
 
@@ -964,7 +967,8 @@ struct WebBenchRun {
             timedOut = now - settleStart >= opt.settleTimeout;
             if (idleFrames >= SETTLE_IDLE_FRAMES || timedOut) {
                 settledAfter = now - settleStart;
-                std::cout << "[webbench] settled after " << settledAfter << " s, "
+                loadSeconds = now - stageStart;
+                std::cout << "[webbench] settled after " << settledAfter << " s (load " << loadSeconds << " s), "
                           << w->chunkManager->chunks.size() << " chunks" << (timedOut ? " (timed out)" : "")
                           << "; measuring " << opt.benchSeconds << " s" << std::endl;
                 phase = Phase::Measure;
@@ -1537,6 +1541,7 @@ int main(int argc, char* argv[]) {
                 g_loadingWorldName = "_webbench";
                 currentState = GameState::Loading;
                 g_webbench.phase = WebBenchRun::Phase::Loading;
+                g_webbench.stageStart = benchNowMs() / 1000.0;
                 webbenchInstallJs(o.glCount);
                 std::cout << "[webbench] staging seed=" << o.seed << " bench=" << o.benchSeconds << " s" << std::endl;
             }
