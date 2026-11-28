@@ -213,7 +213,7 @@ Runs 600 warmup frames (camera spins 360° to stream chunks) then 600 measured f
 
 ### Web benchmark (browser)
 
-The web build has a measurement harness, off unless the page URL asks for it. Build the web version, serve it with `python3 serve_web.py 8080`, and open:
+The web build has a measurement harness, off unless the page URL asks for it. Build the web version, serve it with `python3 serve_web.py 8080` (an optional second argument serves another build directory, e.g. `python3 serve_web.py 8081 build_web_other`), and open:
 
 ```
 http://localhost:8080/minecraft.html?seed=42&at=-2936,100,-248&yaw=45&pitch=-20&bench=15&label=jungle
@@ -245,6 +245,7 @@ Result fields (all per frame, averaged over the measured frames unless noted):
 - `tris chunksRendered chunksLoaded`: chunk triangles drawn, chunks drawn, chunks loaded (count at the end).
 - `meshUploadsPerFrame uploadBytesPerFrame`: chunk mesh uploads and their bytes. `glBufferBytesPerFrame glTexUploadsPerFrame`: all buffer bytes and texture uploads sent through WebGL.
 - `syncMeshPerFrame integratedPerFrame meshQueuedPerFrame`: main-thread mesh rebuilds, generated chunks integrated (light propagation), and async mesh jobs queued (each one snapshots blocks and borders on the main thread).
+- `deferredPerFrame maxUploadBytes`: visible chunks whose new mesh waited for the per-frame upload budget, and the most mesh bytes uploaded in one frame. On the web, chunk uploads are capped at 256 KB per frame (`MESH_UPLOAD_BUDGET_BYTES`, `chunk.h`), nearest chunks first, because Chrome/ANGLE moves a new buffer's data at the first draw that uses it and a burst of large meshes stalls that frame.
 - `s.<section>`: main-thread ms per frame by main-loop section. These add up to `busy`: `pre player world sky terrain entities clouds effects hand ui swap`.
 - `z.<zone>`: nested zones inside those sections. `chunkUpdate` and `drain` (inside `world`), `cull opaque torches liquid` (inside `terrain`), `upload syncMesh` (wherever they run).
 - `worst.*`: the section breakdown of the frame with the largest `busy`.
