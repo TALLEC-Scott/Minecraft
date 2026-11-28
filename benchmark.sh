@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 usage() {
-    echo "usage: $0 [label] [--headless] [--seed N] [--bench-frames N] [--greedy 0|1] [--fancy-leaves 0|1]" >&2
+    echo "usage: $0 [label] [--headless] [--seed N] [--bench-frames N] [--greedy 0|1] [--fancy-leaves 0|1] [--bench-at X,Z[,Y]]" >&2
     exit 1
 }
 
@@ -18,12 +18,12 @@ MEASURE_FRAMES=600
 while [ $# -gt 0 ]; do
     case "$1" in
         --headless) HEADLESS="--headless" ;;
-        --seed=* | --bench-frames=* | --greedy=* | --fancy-leaves=*)
+        --seed=* | --bench-frames=* | --greedy=* | --fancy-leaves=* | --bench-at=*)
             opt="${1%%=*}" val="${1#*=}"
             GAME_ARGS+=("$opt" "$val")
             [ "$opt" = "--bench-frames" ] && MEASURE_FRAMES="$val"
             ;;
-        --seed | --bench-frames | --greedy | --fancy-leaves)
+        --seed | --bench-frames | --greedy | --fancy-leaves | --bench-at)
             [ $# -ge 2 ] || usage
             GAME_ARGS+=("$1" "$2")
             [ "$1" = "--bench-frames" ] && MEASURE_FRAMES="$2"

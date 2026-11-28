@@ -35,7 +35,12 @@ static void markBorderNeighborsDirty(ChunkManager* cm, int chunkX, int chunkZ, i
     int sy = y / 16;
     auto mark = [&](int dx, int dz) {
         Chunk* n = cm->getChunk(chunkX + dx, chunkZ + dz);
-        if (n) n->markSectionDirty(sy);
+        if (!n) return;
+        n->markSectionDirty(sy);
+        // Leaf faces two blocks away depend on this one (chunk_mesh.h
+        // fancyLeafFaceVisible), so near a section boundary the next one too.
+        if (y % 16 <= 1) n->markSectionDirty(sy - 1);
+        if (y % 16 >= 14) n->markSectionDirty(sy + 1);
     };
     bool onXNeg = (lx == 0), onXPos = (lx == CHUNK_SIZE - 1);
     bool onZNeg = (lz == 0), onZPos = (lz == CHUNK_SIZE - 1);

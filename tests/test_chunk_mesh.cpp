@@ -746,3 +746,122 @@ TEST(ChunkMesh, VineQuadsAreTwoSided) {
     ASSERT_FALSE(m.crossIdx.empty());
     for (unsigned int i : m.crossIdx) EXPECT_EQ(opaqueVert(m, i).ao, CROSS_QUAD_AO);
 }
+
+// --- Fancy leaves: hidden faces are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
+
+namespace {
+
+struct FancyLeavesGuard {
+    bool prev = g_fancyLeaves;
+    explicit FancyLeavesGuard(bool on) { g_fancyLeaves = on; }
+    ~FancyLeavesGuard() { g_fancyLeaves = prev; }
+    FancyLeavesGuard(const FancyLeavesGuard&) = delete;
+    FancyLeavesGuard& operator=(const FancyLeavesGuard&) = delete;
+};
+
+// Solid n×n×n cube of jungle leaves with its low corner at (x0, y0, z0).
+void leafCube(MeshInputs& in, int x0, int y0, int z0, int n) {
+    for (int x = x0; x < x0 + n; x++)
+        for (int y = y0; y < y0 + n; y++)
+            for (int z = z0; z < z0 + n; z++) in.setBlock(x, y, z, JUNGLE_LEAVES);
+}
+
+// Is there a 1×1 face (greedy off) drawn by the block at (x, y, z) in face
+// direction f (FACE_DEFS order)? Matched by its centre, half a block from
+// the block's centre along the normal (positions are ×2).
+bool hasFace(const MeshData& m, int x, int y, int z, int f) {
+    static constexpr int N[6][3] = {{0, 0, 1}, {0, 0, -1}, {-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    const size_t verts = m.verts.size() / sizeof(PackedVertex);
+    for (size_t i = 0; i + 3 < verts; i += 4) {
+        if (opaqueVert(m, i).normalIdx != f) continue;
+        int cx = 0, cy = 0, cz = 0;
+        for (size_t k = 0; k < 4; k++) {
+            cx += opaqueVert(m, i + k).px;
+            cy += opaqueVert(m, i + k).py;
+            cz += opaqueVert(m, i + k).pz;
+        }
+        if (cx == 4 * (2 * x + N[f][0]) && cy == 4 * (2 * y + N[f][1]) && cz == 4 * (2 * z + N[f][2])) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(ChunkMesh, FancyLeavesKeepFacesBetweenShellLeaves) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(true);
+    MeshInputs in;
+    leafCube(in, 5, 40, 5, 2); // 2×2×2: every leaf touches air
+    MeshData m = in.build();
+    EXPECT_EQ(opaqueFaceCount(m), 8u * 6u) << "a thin canopy keeps all its leaf-leaf faces";
+}
+
+TEST(ChunkMesh, FancyLeavesDropFacesIntoAnEnclosedLeaf) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(true);
+    MeshInputs in;
+    leafCube(in, 5, 40, 5, 3); // centre (6, 41, 6) is enclosed
+    MeshData m = in.build();
+    EXPECT_EQ(opaqueFaceCount(m), 27u * 6u - 6u) << "only the six faces pointing into the centre go";
+    // Faces pointing into the centre are gone...
+    EXPECT_FALSE(hasFace(m, 5, 41, 6, 3));
+    EXPECT_FALSE(hasFace(m, 6, 40, 6, 4));
+    // ...the centre's own faces (seen from the shell cells) stay...
+    EXPECT_TRUE(hasFace(m, 6, 41, 6, 2));
+    EXPECT_TRUE(hasFace(m, 6, 41, 6, 4));
+    // ...and so do faces into shell cells and the outer shell.
+    EXPECT_TRUE(hasFace(m, 5, 40, 5, 3));
+    EXPECT_TRUE(hasFace(m, 5, 41, 6, 2));
+}
+
+TEST(ChunkMesh, FancyLeavesDropSolidFacesIntoAnEnclosedLeaf) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(true);
+    MeshInputs in;
+    leafCube(in, 5, 40, 5, 3);
+    // A trunk top under the crown closes the bottom-centre leaf (6, 40, 6).
+    in.setBlock(6, 39, 6, JUNGLE_LOG);
+    MeshData m = in.build();
+    EXPECT_FALSE(hasFace(m, 6, 39, 6, 4)) << "log top into the enclosed leaf";
+    EXPECT_FALSE(hasFace(m, 5, 40, 6, 3)) << "leaf faces into it go too";
+    EXPECT_TRUE(hasFace(m, 6, 39, 6, 2)) << "log sides against air stay";
+}
+
+TEST(ChunkMesh, FancyLeavesDropLeafFacesAgainstOpaqueBlocks) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(true);
+    MeshInputs in;
+    in.setBlock(8, 40, 8, JUNGLE_LEAVES);
+    in.setBlock(8, 39, 8, DIRT);
+    MeshData m = in.build();
+    EXPECT_FALSE(hasFace(m, 8, 40, 8, 5)) << "leaf bottom against dirt is hidden";
+    EXPECT_TRUE(hasFace(m, 8, 39, 8, 4)) << "dirt top under a leaf shows through its cut-outs";
+    EXPECT_EQ(opaqueFaceCount(m), 5u + 6u) << "leaf: all but the bottom; dirt: all six";
+}
+
+TEST(ChunkMesh, FancyLeavesKeepFacesIntoLeavesAcrossAChunkBorder) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(true);
+    MeshInputs in;
+    // A canopy straddling the +X border: a 3×3 slab at x = 15 here and the
+    // neighbour's x = 0 slab in the border snapshot, whose centre cell's far
+    // side (x = 17) isn't known to this chunk.
+    for (int y = 39; y <= 41; y++)
+        for (int z = 4; z <= 6; z++) in.setBlock(15, y, z, JUNGLE_LEAVES);
+    in.borders.xPos.valid = true;
+    for (int y = 0; y < CHUNK_HEIGHT; y++)
+        for (int z = 0; z < CHUNK_SIZE; z++) in.borders.xPos.types[z][y] = AIR;
+    for (int y = 39; y <= 41; y++)
+        for (int z = 4; z <= 6; z++) in.borders.xPos.types[z][y] = JUNGLE_LEAVES;
+    MeshData m = in.build();
+    EXPECT_TRUE(hasFace(m, 15, 40, 5, 3)) << "faces into the neighbour chunk's leaves stay";
+}
+
+TEST(ChunkMesh, FastLeavesStillCullAllLeafLeafFaces) {
+    GreedyGuard g(false);
+    FancyLeavesGuard fl(false);
+    MeshInputs in;
+    leafCube(in, 5, 40, 5, 3);
+    MeshData m = in.build();
+    EXPECT_EQ(opaqueFaceCount(m), 6u * 9u) << "only the outer shell";
+}
