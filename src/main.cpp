@@ -897,6 +897,7 @@ struct WebBenchRun {
         cur.syncMeshBuilds = f.meshBuilds;
         cur.chunksIntegrated = f.chunksIntegrated;
         cur.meshQueued = f.meshBuildsQueued;
+        cur.uploadsDeferred = f.uploadsDeferred;
         cur.uploadBytes = static_cast<double>(f.meshUploadBytes);
         cur.chunkDrawCalls = f.opaqueDrawCalls + f.waterDrawCalls;
         cur.tris = f.opaqueTriangles + f.waterTriangles;

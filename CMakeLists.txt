@@ -332,6 +332,7 @@ else()
         tests/test_held_item_pose.cpp
         tests/test_audio_assets.cpp
         tests/test_web_bench.cpp
+        tests/test_mesh_upload.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp

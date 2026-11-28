@@ -213,7 +213,11 @@ std::string Recorder::summary(const std::string& label, double seconds, int chun
     if (counted) o << " glTexUploadsPerFrame=" << avg([](const Frame& f) { return f.glTexUploads; });
     o << " syncMeshPerFrame=" << avg([](const Frame& f) { return f.syncMeshBuilds; })
       << " integratedPerFrame=" << avg([](const Frame& f) { return f.chunksIntegrated; })
-      << " meshQueuedPerFrame=" << avg([](const Frame& f) { return f.meshQueued; });
+      << " meshQueuedPerFrame=" << avg([](const Frame& f) { return f.meshQueued; })
+      << " deferredPerFrame=" << avg([](const Frame& f) { return f.uploadsDeferred; });
+    o.precision(0);
+    o << " maxUploadBytes=" << percentile(col([](const Frame& f) { return f.uploadBytes; }), 100);
+    o.precision(2);
     // Main-thread ms per frame by section (they add up to `busy`), then the
     // nested zones inside them.
     for (int i = 0; i < SECTION_COUNT; ++i) o << " s." << sectionName(static_cast<Section>(i)) << "=" << secAvg(static_cast<Section>(i));

@@ -89,6 +89,7 @@ struct FrameAccum {
     size_t meshUploadBytes = 0;
     int chunksIntegrated = 0;
     int meshBuildsQueued = 0; // async mesh requests (snapshot taken on the main thread)
+    int uploadsDeferred = 0;  // visible chunks whose ready mesh waited for upload budget
 
     void reset() {
         size_t keepChunk = chunkMemoryBytes;

@@ -106,8 +106,13 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
                 continue;
             }
             cIt->second.framesSinceRender++;
-            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET) {
+            // Out-of-view meshes only use what the last render left of the
+            // upload budget (g_uploadBudget, chunk.h): visible ones come first.
+            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET &&
+                g_uploadBudget.bytes > 0) {
+                long long before = g_uploadBudget.bytes;
                 cIt->second.uploadMesh();
+                g_uploadBudget.flushUsed += before - g_uploadBudget.bytes;
                 flushed++;
                 it = chunksWithPendingMesh.erase(it);
             } else {
@@ -249,6 +254,7 @@ void ChunkManager::workerLoop() {
                 Chunk::MeshData mesh =
                     buildMeshFromData(meshReq.blocks.get(), meshReq.skyLight.get(), meshReq.waterLevels.get(),
                                       meshReq.maxSolidY, meshReq.chunkX, meshReq.chunkZ, meshReq.borders);
+                packIndices16(mesh); // 16-bit indices off the main thread
                 std::lock_guard<std::mutex> lock(resultMutex);
                 meshResultQueue.push({meshReq.pos, std::move(mesh)});
             }

@@ -82,6 +82,7 @@ struct Frame {
     double chunkUpdateMs = 0, drainMs = 0, cullMs = 0, opaqueMs = 0, torchMs = 0, liquidMs = 0;
     double uploadMs = 0, syncMeshMs = 0;
     int meshUploads = 0, syncMeshBuilds = 0, chunksIntegrated = 0, meshQueued = 0;
+    int uploadsDeferred = 0; // visible chunks that waited for the upload budget
     double uploadBytes = 0;
     int chunkDrawCalls = 0, tris = 0, chunksRendered = 0;
     // From the WebGL wrapper (-1 = not counted).

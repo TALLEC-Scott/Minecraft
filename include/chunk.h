@@ -70,6 +70,30 @@ void computeSkyLightData(Cube* blocks, uint8_t* skyLight, int maxSolidY);
 // computeBlockLightData moved to light_propagation.h so the tests (which
 // can't link the GL-dependent chunk.cpp) can call it via the test target.
 
+// Per-frame budget for chunk mesh bytes sent to the GPU (Chunk::uploadMesh).
+// WebGL (Chrome/ANGLE) moves a new buffer's data at the first draw that uses
+// it, so a burst of large re-meshes (a jungle chunk is ~250 KB) stalls that
+// frame's draws; spreading uploads over frames keeps frame times even.
+// World::render refills it each frame and draws front to back, so the
+// nearest chunks upload first; ChunkManager's flush of meshes for chunks
+// out of view only gets what the previous frame's render left over. An
+// upload is allowed while the budget is positive, so one larger than the
+// whole budget still goes through. Desktop drivers absorb bursts: no limit.
+#ifdef __EMSCRIPTEN__
+constexpr long long MESH_UPLOAD_BUDGET_BYTES = 256LL * 1024;
+#else
+constexpr long long MESH_UPLOAD_BUDGET_BYTES = 1LL << 40;
+#endif
+struct MeshUploadBudget {
+    long long bytes = MESH_UPLOAD_BUDGET_BYTES; // left this frame
+    long long flushUsed = 0;                    // spent by the out-of-view flush since the last refill
+    void refill() {
+        bytes = MESH_UPLOAD_BUDGET_BYTES - flushUsed;
+        flushUsed = 0;
+    }
+};
+inline MeshUploadBudget g_uploadBudget;
+
 class Chunk {
   public:
     Chunk() {
@@ -100,6 +124,7 @@ class Chunk {
         std::memcpy(sectionConn, other.sectionConn, sizeof(sectionConn));
         std::memcpy(sectionRanges, other.sectionRanges, sizeof(sectionRanges));
         visibleSections = other.visibleSections;
+        copyGpuLayout(other);
         other.chunkVAO = other.chunkVBO = other.chunkEBO = 0;
         other.waterVAO = other.waterVBO = other.waterEBO = 0;
     }
@@ -141,6 +166,7 @@ class Chunk {
             std::memcpy(sectionRanges, other.sectionRanges, sizeof(sectionRanges));
             visibleSections = other.visibleSections;
             torchCellsDirty = true;
+            copyGpuLayout(other);
 
             other.chunkVAO = other.chunkVBO = other.chunkEBO = 0;
             other.waterVAO = other.waterVBO = other.waterEBO = 0;
@@ -379,6 +405,20 @@ class Chunk {
     GLuint waterVBO = 0;
     GLuint waterEBO = 0;
     int waterIndexCount = 0;
+    // Element type of each EBO (uint16 when the mesh's vertex count allows,
+    // packIndices16) and the allocated size of each buffer, so a re-mesh that
+    // fits is written with glBufferSubData instead of reallocating.
+    GLenum solidIdxType = GL_UNSIGNED_INT;
+    GLenum waterIdxType = GL_UNSIGNED_INT;
+    GLsizeiptr chunkVBOCap = 0, chunkEBOCap = 0, waterVBOCap = 0, waterEBOCap = 0;
+    void copyGpuLayout(const Chunk& o) {
+        solidIdxType = o.solidIdxType;
+        waterIdxType = o.waterIdxType;
+        chunkVBOCap = o.chunkVBOCap;
+        chunkEBOCap = o.chunkEBOCap;
+        waterVBOCap = o.waterVBOCap;
+        waterEBOCap = o.waterEBOCap;
+    }
     MeshData pendingMesh;
     std::vector<glm::ivec3> torchCellCache;
     bool torchCellsDirty = true;
