@@ -9,6 +9,7 @@ in float skyLight;
 in float blockLight;
 in float fogFactor;
 flat in vec2 flowDir;
+flat in float twoSided;
 
 out vec4 FragColor;
 
@@ -39,8 +40,6 @@ const int TINT_MAP_SIZE = 1056;
 uniform int heldLightCount;
 uniform vec4 heldLights[4];
 
-// Block light from held lights: level minus distance, like a placed
-// torch's falloff, skipping faces turned away from the holder.
 vec3 biomeTint(sampler2D map) {
     // Block N spans [N - 0.5, N + 0.5); nudge inward so a face on a column
     // edge reads its own column.
@@ -51,12 +50,16 @@ vec3 biomeTint(sampler2D map) {
     return texelFetch(map, p, 0).rgb * (255.0 / 128.0);
 }
 
+// Block light from held lights: level minus distance, like a placed
+// torch's falloff, skipping faces turned away from the holder. Plant and
+// vine quads are two-sided sprites (their +Y / side normal is a shading
+// convention), so they take the light whichever side the holder is on.
 float heldLightAt(vec3 p, vec3 n) {
     float best = 0.0;
     for (int i = 0; i < 4; i++) {
         if (i >= heldLightCount) break;
         vec3 d = heldLights[i].xyz - p;
-        if (dot(n, d) < 0.0) continue;
+        if (twoSided < 0.5 && dot(n, d) < 0.0) continue;
         best = max(best, heldLights[i].w - length(d));
     }
     return clamp(best / 15.0, 0.0, 1.0);

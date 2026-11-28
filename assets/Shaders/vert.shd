@@ -4,7 +4,7 @@ layout (location = 0) in vec3 aPos;        // int16 -> auto-converted to float
 layout (location = 1) in vec2 aTexCoord;    // uint8 -> auto-converted
 layout (location = 2) in float aNormalIdx;  // uint8 -> float 0-5
 layout (location = 3) in float aTexLayer;   // uint8 -> float
-layout (location = 4) in float aAO;         // uint8 -> float 0-3
+layout (location = 4) in float aAO;         // uint8 -> float (mesh_types.h AO byte)
 layout (location = 5) in float aPackedLight; // uint8 -> float 0-255
 
 out vec2 TexCoord;
@@ -16,6 +16,7 @@ out float skyLight;
 out float blockLight;
 out float fogFactor;
 flat out vec2 flowDir;
+flat out float twoSided; // 1: plant / vine quad (AO_TWO_SIDED), lit from both sides
 
 uniform mat4 projection;
 uniform mat4 view;
@@ -69,6 +70,7 @@ void main() {
     ao = AO_CURVE[rawAO & 3];
     bool hasFlow = (rawAO & 4) != 0;
     flowDir = hasFlow ? FLOW_DIRS[(rawAO >> 3) & 15] : vec2(0.0);
+    twoSided = float((rawAO & 128) != 0);
     // Unpack: aPackedLight = sky*16 + block (0-255 range, raw nibbles)
     float skyRaw = floor(aPackedLight / 16.0);
     float blkRaw = aPackedLight - skyRaw * 16.0;

@@ -1023,7 +1023,7 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             dst->v = uv[vi][1];
                             dst->normalIdx = normalIdx;
                             dst->texLayer = (uint8_t)layer;
-                            dst->ao = 3;
+                            dst->ao = CROSS_QUAD_AO;
                             dst->packedLight = packedLight;
                             dst++;
                         }
