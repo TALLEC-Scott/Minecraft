@@ -19,7 +19,9 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
+#include "block_layers.h"
 #include "chunk_mesh.h"
 #include "cube.h"
 #include "light_data.h"
@@ -694,4 +696,53 @@ TEST(ChunkMesh, GlowstoneOnNegZEdgeFaceUsesNeighborBorderLight) {
     }
     EXPECT_EQ(foundFaces, 1);
     EXPECT_EQ(zeroBlockLightVerts, 0);
+}
+
+// Two-block plants: both halves are cross quads with the same lighting
+// inputs (light, AO, normal), flagged two-sided so frag.shd's held light
+// doesn't skip the upper half as "turned away" (+Y normal, above the hand).
+TEST(ChunkMesh, TwoBlockPlantHalvesMeshAlikeAndTwoSided) {
+    for (block_type bottom : {DOUBLE_TALL_GRASS, LARGE_FERN}) {
+        MeshInputs in;
+        in.setBlock(8, 39, 8, GRASS);
+        in.setBlock(8, 40, 8, bottom);
+        in.setBlock(8, 41, 8, bottom == DOUBLE_TALL_GRASS ? DOUBLE_TALL_GRASS_TOP : LARGE_FERN_TOP);
+        // Night with a nearby light: sky 4 everywhere, block light 9 at both halves.
+        for (size_t i = 0; i < BLOCK_COUNT; i++) in.light[i] = packLight(4, 0);
+        in.light[lightIdx(8, 40, 8)] = packLight(4, 9);
+        in.light[lightIdx(8, 41, 8)] = packLight(4, 9);
+        MeshData m = in.build();
+        ASSERT_EQ(m.crossIdx.size(), 2u * 2u * 6u) << "two planes per half";
+        std::set<unsigned int> cross(m.crossIdx.begin(), m.crossIdx.end());
+        ASSERT_EQ(cross.size(), 16u);
+        const uint8_t normal = opaqueVert(m, *cross.begin()).normalIdx;
+        int bottomVerts = 0, topVerts = 0;
+        for (unsigned int i : cross) {
+            const PackedVertex& v = opaqueVert(m, i);
+            EXPECT_EQ(v.packedLight, packLight(4, 9));
+            EXPECT_EQ(v.normalIdx, normal);
+            EXPECT_EQ(v.ao, CROSS_QUAD_AO) << "full bright and two-sided";
+            // Positions are ×2: the bottom half spans y 79..81, the top 81..83.
+            if (v.py <= 81 && v.texLayer == block_layers::layerForFace(bottom, 0)) bottomVerts++;
+            if (v.py >= 81 && v.texLayer == block_layers::layerForFace(bottom, 4)) topVerts++;
+        }
+        EXPECT_EQ(bottomVerts, 8);
+        EXPECT_EQ(topVerts, 8);
+        // Cube faces keep plain AO without the two-sided bit (the grass block below).
+        size_t verts = m.verts.size() / sizeof(PackedVertex);
+        for (size_t i = 0; i < verts; i++) {
+            if (cross.count(static_cast<unsigned int>(i)) == 0) {
+                EXPECT_EQ(opaqueVert(m, i).ao & AO_TWO_SIDED, 0);
+            }
+        }
+    }
+}
+
+TEST(ChunkMesh, VineQuadsAreTwoSided) {
+    MeshInputs in;
+    in.setBlock(8, 40, 8, VINE);
+    in.water[lightIdx(8, 40, 8)] = 1; // one covered side
+    MeshData m = in.build();
+    ASSERT_FALSE(m.crossIdx.empty());
+    for (unsigned int i : m.crossIdx) EXPECT_EQ(opaqueVert(m, i).ao, CROSS_QUAD_AO);
 }

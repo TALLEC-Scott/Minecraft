@@ -22,6 +22,16 @@ struct PackedVertex {
 #pragma pack(pop)
 static_assert(sizeof(PackedVertex) == 12);
 
+// `ao` byte layout: bits 0-1 AO level, bit 2 has-flow + bits 3-6 flow angle
+// (liquids), bit 7 two-sided. Plant and vine quads (the cross pass) are
+// thin double-sided sprites whose stored normal (+Y for plants) is only a
+// shading convention, so frag.shd's held light must not skip them as
+// "turned away" from the holder (it did for everything above the hand,
+// e.g. the upper half of a two-block plant went dark at night).
+inline constexpr uint8_t AO_TWO_SIDED = 0x80;
+// Full-bright AO (AO_CURVE[3]) for a two-sided cross / vine quad.
+inline constexpr uint8_t CROSS_QUAD_AO = 3 | AO_TWO_SIDED;
+
 // Water vertices use float32 positions for sub-block precision (thin
 // water edges at level 7 = 0.11 blocks). Same ×2 encoding as PackedVertex
 // so the vertex shader's ×0.5 undo still works. Padded to 20 bytes so

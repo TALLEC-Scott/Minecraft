@@ -480,7 +480,7 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                 dst->v = uv[vi][1];
                 dst->normalIdx = normalIdx; // plants: +Y (4), full face-brightness
                 dst->texLayer = (uint8_t)layer;
-                dst->ao = 3; // AO_CURVE[3] = 1.0 (full bright)
+                dst->ao = CROSS_QUAD_AO; // full bright, lit from either side
                 dst->packedLight = packedLight;
                 dst++;
             }
