@@ -33,6 +33,9 @@ class WorldSave {
     static void mountPersistentStorage();
     // Sync in-memory filesystem to persistent storage (IDBFS on web, no-op on desktop)
     static void syncToDisk();
+    // false = syncToDisk is a no-op: the web bench harness's throwaway world
+    // (and anything else written that session) stays in memory only.
+    static inline bool persistenceEnabled = true;
 
   private:
     std::string basePath;

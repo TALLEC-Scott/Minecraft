@@ -1165,6 +1165,11 @@ void Chunk::buildMeshDataAsync(const NeighborBorders& borders) {
 
 void Chunk::uploadMesh() {
     if (!pendingMesh.ready) return;
+    AccumZone benchZone(g_frame.meshUploadMs);
+    g_frame.meshUploads++;
+    g_frame.meshUploadBytes += pendingMesh.verts.size() + pendingMesh.waterVerts.size() +
+                               (pendingMesh.opaqueIdx.size() + pendingMesh.crossIdx.size() + pendingMesh.waterIdx.size()) *
+                                   sizeof(unsigned int);
 
     // --- Opaque VBO/VAO (int16 positions, 12-byte PackedVertex) ---
     if (chunkVAO == 0) {

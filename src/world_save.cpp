@@ -242,6 +242,7 @@ void WorldSave::mountPersistentStorage() {
 
 void WorldSave::syncToDisk() {
 #ifdef __EMSCRIPTEN__
+    if (!persistenceEnabled) return;
     EM_ASM(FS.syncfs(
         false, function(err) {
             if (err) console.error('IDBFS sync error:', err);

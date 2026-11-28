@@ -211,6 +211,47 @@ Libraries/    - vendored third-party (GLM, GLAD, stb, miniaudio, GLFW headers)
 
 Runs 600 warmup frames (camera spins 360° to stream chunks) then 600 measured frames (sprint forward). Writes per-run CSV history to `benchmark_history/` and compares against the previous run. Output includes frame-time percentiles, GPU timer, memory breakdown, and mesh-build stats. Git tags mark significant performance milestones.
 
+### Web benchmark (browser)
+
+The web build has a measurement harness, off unless the page URL asks for it. Build the web version, serve it with `python3 serve_web.py 8080`, and open:
+
+```
+http://localhost:8080/minecraft.html?seed=42&at=-2936,100,-248&yaw=45&pitch=-20&bench=15&label=jungle
+http://localhost:8080/minecraft.html?seed=42&at=712,117,136&yaw=45&pitch=-20&bench=15&label=plains
+```
+
+This skips the menus and loads a throwaway Creative world (`saves/_webbench`, kept in memory and never written to IndexedDB, so your worlds are untouched). Mobs don't spawn and the time is set to noon. The camera is held at `at` (flying). The harness waits for chunk streaming to settle (no pending generation, mesh builds or uploads for 30 frames, or a 60 s timeout), measures for `bench` seconds, then logs one line to the console. The same line is stored in `window.webbenchResult`, and the tab title changes to `webbench done`.
+
+| Parameter | Meaning |
+|---|---|
+| `seed=N` | world seed (default 42) |
+| `at=X,Y,Z`, `yaw=`, `pitch=` | eye position (blocks) and view (degrees; yaw 0 = +X, 90 = +Z) |
+| `bench=S` | measure S seconds. Without it the scene is only staged and the camera is free |
+| `label=TEXT` | name echoed in the result |
+| `rd=N`, `fancy=0/1`, `greedy=0/1`, `cave=0/1` | override render distance, fancy leaves, greedy meshing, cave culling |
+| `fly=B` | fly along `yaw` at B blocks/s while measuring, so chunks stream in as they would in play |
+| `uncapped=1` | drive the loop with setImmediate instead of requestAnimationFrame, which removes the vsync cap |
+| `glcount=0` | don't wrap the WebGL context to count calls (the wrapper adds a little overhead to each call) |
+| `mute=1` | mute music and sounds |
+| `settle=S` | streaming-settle timeout (default 60) |
+
+Result fields (all per frame, averaged over the measured frames unless noted):
+
+- `avgMs p50 p95 p99 maxMs fps`: the browser frame interval, measured from one main-loop start to the next (requestAnimationFrame cadence). With vsync this is capped at the display refresh rate.
+- `busy busyP50 busyP95 busyP99 busyMax`: main-thread time spent inside the main-loop body. When the frame rate sits at the refresh cap, this shows the remaining headroom.
+- `update`: `World::update` (chunk streaming and integration, water, mobs, particles). `render`: the sum of the render sections. `upload`: `Chunk::uploadMesh` (glBufferData of chunk meshes). `syncMesh`: chunk meshes rebuilt on the main thread.
+- `gpu gpuP95`: GPU time per frame from `EXT_disjoint_timer_query_webgl2`, or `n/a` when the browser doesn't expose it.
+- `drawCalls`: chunk draw calls (opaque, plant and liquid). `glDraws glCalls glUniforms glState`: every WebGL draw, call, uniform upload and state change (bind, enable and similar), counted by the wrapper.
+- `tris chunksRendered chunksLoaded`: chunk triangles drawn, chunks drawn, chunks loaded (count at the end).
+- `meshUploadsPerFrame uploadBytesPerFrame`: chunk mesh uploads and their bytes. `glBufferBytesPerFrame glTexUploadsPerFrame`: all buffer bytes and texture uploads sent through WebGL.
+- `syncMeshPerFrame integratedPerFrame meshQueuedPerFrame`: main-thread mesh rebuilds, generated chunks integrated (light propagation), and async mesh jobs queued (each one snapshots blocks and borders on the main thread).
+- `s.<section>`: main-thread ms per frame by main-loop section. These add up to `busy`: `pre player world sky terrain entities clouds effects hand ui swap`.
+- `z.<zone>`: nested zones inside those sections. `chunkUpdate` and `drain` (inside `world`), `cull opaque torches liquid` (inside `terrain`), `upload syncMesh` (wherever they run).
+- `worst.*`: the section breakdown of the frame with the largest `busy`.
+- Trailing fields echo the setup: seed, pose, mesher flags, how long the settle took, canvas size, devicePixelRatio and core count.
+
+For debugging the harness itself, desktop builds accept the same query with `--webbench "seed=42&at=-2936,100,-248&yaw=45&pitch=-20&bench=15"`. That run has no WebGL call counts or GPU timer, and its timings don't stand in for the browser's.
+
 <details>
 <summary><b>Performance engineering techniques used</b></summary>
 

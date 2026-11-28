@@ -274,6 +274,13 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
                   double time) const {
     ZoneScopedN("World::render");
     g_frame.meshBuildBudget = 4; // reset per frame
+    double benchT = benchNowMs();
+    // Adds the time since the previous call to `acc` (bench harness zones).
+    auto benchLap = [&benchT](double& acc) {
+        double t = benchNowMs();
+        acc += t - benchT;
+        benchT = t;
+    };
     auto planes = extractFrustumPlanes(viewProjection);
 
     // Collect visible chunks and sort front-to-back for early-Z rejection
@@ -365,6 +372,7 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
                 g_frame.sectionsCulled++;
         }
     }
+    benchLap(g_frame.cullMs);
     // Pass 1: opaque geometry (front-to-back)
     shaderProgram.setInt("materialType", 0);
     int rendered = 0;
@@ -383,6 +391,7 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
         g_frame.chunksRendered++;
     }
 
+    benchLap(g_frame.opaquePassMs);
     // Torches: 3D sticks, not in the chunk mesh. Drawn before the water so
     // water in front of one blends over it.
     if (torchModel) {
@@ -401,6 +410,7 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
         shaderProgram.setMat4("model", glm::mat4(1.0f));
     }
 
+    benchLap(g_frame.torchPassMs);
     // Pass 2: transparent geometry (water) back-to-front.
     // Double-sided so water edges are visible from both directions.
     shaderProgram.setInt("materialType", 1);
@@ -415,6 +425,7 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
         vc.chunk->renderWater(shaderProgram, nx_neg, nx_pos, nz_neg, nz_pos);
     }
     glDisable(GL_BLEND);
+    benchLap(g_frame.liquidPassMs);
 
     return rendered;
 }

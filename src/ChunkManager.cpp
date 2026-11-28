@@ -53,6 +53,7 @@ Chunk::MemBreakdown ChunkManager::totalChunkBreakdown() const {
 
 void ChunkManager::update(glm::vec3 cameraPosition) {
     ZoneScopedN("ChunkManager::update");
+    AccumZone benchZone(g_frame.chunkUpdateMs);
     int cx = (int)std::floor(cameraPosition.x / CHUNK_SIZE);
     int cz = (int)std::floor(cameraPosition.z / CHUNK_SIZE);
     glm::ivec2 currentChunk = glm::ivec2(cx, cz);
@@ -62,6 +63,7 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
 
     {
         ZoneScopedN("ChunkMgr::drainResults");
+        AccumZone drainZone(g_frame.drainMs);
         drainResults();
     }
     bool boxChanged = (minChunk != currentMin) || (maxChunk != currentMax);
@@ -293,6 +295,7 @@ void ChunkManager::queueMeshBuild(glm::ivec2 pos) {
     // clears THOSE bits — not bits set by the water sim after the snapshot.
     chunk.builtDirtyMask = chunk.sectionDirty;
     chunk.meshBuildInFlight = true;
+    g_frame.meshBuildsQueued++;
 
     {
         std::lock_guard<std::mutex> lock(requestMutex);
@@ -375,6 +378,7 @@ void ChunkManager::drainResults() {
         }
 
         integrated++;
+        g_frame.chunksIntegrated++;
     }
 
     // Drain completed mesh builds

@@ -1,4 +1,5 @@
 #include <climits>
+#include <cstring>
 #include <iostream>
 #include "gl_header.h"
 #include <GLFW/glfw3.h>
@@ -50,6 +51,7 @@
 #include "texture_array.h"
 #include "biome_tint_map.h"
 #include "screenshot_options.h"
+#include "web_bench.h"
 #include "player.h"
 #include "game_state.h"
 #include "ui_renderer.h"
@@ -126,6 +128,7 @@ static double menuFrameBudgetSeconds() {
 // page reload. No-op on desktop.
 static void syncToPersistentStorage() {
 #ifdef __EMSCRIPTEN__
+    if (!WorldSave::persistenceEnabled) return;
     EM_ASM(FS.syncfs(false, function(err) {
         if (err) console.error('IDBFS sync error:', err);
     }););
@@ -679,10 +682,318 @@ void processInput(GLFWwindow* window) {
 #endif
 }
 
+// --- Web bench harness (web_bench.h): JS side ---
+// On the web, the WebGL context is wrapped to count calls per frame and a
+// TIME_ELAPSED query brackets each measured frame when the
+// EXT_disjoint_timer_query_webgl2 extension is exposed. Desktop: stubs.
+#ifdef __EMSCRIPTEN__
+// JS bodies are EM_JS (the body goes through the C preprocessor: double
+// quotes only, no apostrophes, even in comments).
+EM_JS_DEPS(webbench, "$stringToNewUTF8,$UTF8ToString");
+
+EM_JS(char*, wb_query_js, (), { return stringToNewUTF8(location.search || ""); });
+
+// c: 0 draw calls, 1 all calls, 2 uniform uploads, 3 state changes,
+//    4 buffer bytes sent, 5 texture uploads.
+EM_JS(void, wb_install_js, (int countCalls), {
+    var gl = (typeof GLctx !== "undefined" && GLctx) ? GLctx : Module["ctx"];
+    var wb = {c : [ 0, 0, 0, 0, 0, 0 ], counting : !!countCalls, gpu : [], pending : [], free : [], cur : null,
+              gl : gl, raw : {}};
+    Module["__wb"] = wb;
+    [ "beginQuery", "endQuery", "createQuery", "getQueryParameter", "getParameter" ].forEach(function(k) {
+        wb.raw[k] = gl[k].bind(gl);
+    });
+    wb.ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    console.log("[webbench] GPU timer " + (wb.ext ? "available" : "unavailable") + ", counting WebGL calls " +
+                (wb.counting ? "on" : "off"));
+    if (!wb.counting) return;
+    var state = {
+        enable : 1, disable : 1, bindVertexArray : 1, useProgram : 1, bindTexture : 1, activeTexture : 1,
+        blendFunc : 1, depthMask : 1, bindBuffer : 1, cullFace : 1, frontFace : 1, vertexAttrib1f : 1,
+        vertexAttrib4f : 1, bindFramebuffer : 1, viewport : 1, clearColor : 1, polygonOffset : 1, depthFunc : 1
+    };
+    var proto = WebGL2RenderingContext.prototype;
+    Object.getOwnPropertyNames(proto).forEach(function(k) {
+        var d = Object.getOwnPropertyDescriptor(proto, k);
+        if (!d || typeof d.value !== "function" || k === "constructor") return;
+        var f = d.value;
+        var c = wb.c;
+        var kind = k.lastIndexOf("draw", 0) === 0 ? 0 : k.lastIndexOf("uniform", 0) === 0 ? 2 : state[k] ? 3 : -1;
+        var tex = /^(texImage|texSubImage|compressedTex)/.test(k);
+        gl[k] = function() {
+            var a = arguments;
+            c[1]++;
+            if (kind >= 0) c[kind]++;
+            if (k === "bufferData") {
+                // (target, size, usage) only allocates; the data forms carry bytes.
+                if (a.length >= 5) c[4] += a[4];
+                else if (typeof a[1] !== "number" && a[1]) c[4] += a[1].byteLength;
+            } else if (k === "bufferSubData") {
+                c[4] += a.length >= 5 ? a[4] : (a[2] ? a[2].byteLength : 0);
+            }
+            if (tex) c[5]++;
+            return f.apply(gl, a);
+        };
+    });
+});
+
+// Frame start: zero the counters, collect finished GPU queries and open
+// one for this frame when measuring.
+EM_JS(void, wb_begin_frame_js, (int measured), {
+    var wb = Module["__wb"];
+    if (!wb) return;
+    for (var i = 0; i < 6; i++) wb.c[i] = 0;
+    if (!wb.ext) return;
+    var gl = wb.gl;
+    while (wb.pending.length) {
+        var q = wb.pending[0];
+        if (!wb.raw.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+        var ns = wb.raw.getQueryParameter(q, gl.QUERY_RESULT);
+        var disjoint = wb.raw.getParameter(wb.ext.GPU_DISJOINT_EXT);
+        wb.pending.shift();
+        wb.free.push(q);
+        if (!disjoint) wb.gpu.push(ns / 1e6);
+    }
+    if (measured && !wb.cur) {
+        wb.cur = wb.free.pop() || wb.raw.createQuery();
+        wb.raw.beginQuery(wb.ext.TIME_ELAPSED_EXT, wb.cur);
+    }
+});
+
+// Before the swap: close this frame GPU query.
+EM_JS(void, wb_end_frame_js, (), {
+    var wb = Module["__wb"];
+    if (!wb || !wb.cur) return;
+    wb.raw.endQuery(wb.ext.TIME_ELAPSED_EXT);
+    wb.pending.push(wb.cur);
+    wb.cur = null;
+});
+
+EM_JS(double, wb_counter_js, (int i), {
+    var wb = Module["__wb"];
+    return wb && wb.counting ? wb.c[i] : -1;
+});
+
+EM_JS(int, wb_gpu_count_js, (), { return Module["__wb"] ? Module["__wb"].gpu.length : 0; });
+EM_JS(double, wb_gpu_sample_js, (int i), { return Module["__wb"].gpu[i]; });
+EM_JS(void, wb_gpu_clear_js, (), {
+    if (Module["__wb"]) Module["__wb"].gpu = [];
+});
+
+EM_JS(int, wb_canvas_w_js, (), { return Module["canvas"] ? Module["canvas"].width : 0; });
+EM_JS(int, wb_canvas_h_js, (), { return Module["canvas"] ? Module["canvas"].height : 0; });
+EM_JS(double, wb_dpr_js, (), { return window.devicePixelRatio || 1; });
+EM_JS(int, wb_cores_js, (), { return navigator.hardwareConcurrency || 0; });
+
+EM_JS(void, wb_publish_js, (const char* line), {
+    window["webbenchResult"] = UTF8ToString(line);
+    document.title = "webbench done";
+});
+
+static std::string webbenchQueryString() {
+    char* q = wb_query_js();
+    std::string s = q ? q : "";
+    std::free(q);
+    return s;
+}
+static void webbenchInstallJs(bool countCalls) {
+    wb_install_js(countCalls ? 1 : 0);
+}
+static void webbenchJsBeginFrame(bool measured) {
+    wb_begin_frame_js(measured ? 1 : 0);
+}
+static void webbenchJsEndFrame() {
+    wb_end_frame_js();
+}
+static double webbenchJsCounter(int i) {
+    return wb_counter_js(i);
+}
+static std::vector<double> webbenchJsGpuSamples() {
+    std::vector<double> out;
+    int n = wb_gpu_count_js();
+    for (int i = 0; i < n; ++i) out.push_back(wb_gpu_sample_js(i));
+    wb_gpu_clear_js();
+    return out;
+}
+static std::string webbenchPageInfo() {
+    char buf[128];
+    std::snprintf(buf, sizeof buf, "platform=web canvas=%dx%d dpr=%.2f cores=%d", wb_canvas_w_js(), wb_canvas_h_js(),
+                  wb_dpr_js(), wb_cores_js());
+    return buf;
+}
+static void webbenchPublish(const std::string& line) {
+    wb_publish_js(line.c_str());
+}
+#else
+static void webbenchInstallJs(bool) {}
+static void webbenchJsBeginFrame(bool) {}
+static void webbenchJsEndFrame() {}
+static double webbenchJsCounter(int) {
+    return -1;
+}
+static std::vector<double> webbenchJsGpuSamples() {
+    return {};
+}
+static std::string webbenchPageInfo() {
+    return "platform=desktop canvas=" + std::to_string(windowWidth) + "x" + std::to_string(windowHeight);
+}
+static void webbenchPublish(const std::string&) {}
+#endif
+
+// --- Web bench harness: run control (staging, settle, measure, report) ---
+struct WebBenchRun {
+    enum class Phase { Off, Loading, Settle, Measure, Done };
+    static constexpr int SETTLE_IDLE_FRAMES = 30;
+
+    webbench::Options opt;
+    Phase phase = Phase::Off;
+    webbench::Recorder rec;
+    webbench::Frame cur;
+    bool frameMeasured = false, prevMeasured = false;
+    double frameStart = 0, lapT = 0;
+    double settleStart = 0, measureStart = 0, settledAfter = 0;
+    int idleFrames = 0;
+    bool timedOut = false;
+
+    bool active() const { return phase != Phase::Off && phase != Phase::Done; }
+
+    void beginFrame() {
+        if (phase == Phase::Off) return;
+        double t = benchNowMs();
+        frameMeasured = phase == Phase::Measure && currentState == GameState::Playing;
+        if (frameMeasured) {
+            if (prevMeasured) rec.addInterval(t - frameStart);
+            cur = {};
+            g_frame.reset();
+        }
+        if (phase != Phase::Done) webbenchJsBeginFrame(frameMeasured);
+        prevMeasured = frameMeasured;
+        frameStart = t;
+        lapT = t;
+    }
+
+    void lap(webbench::Section s) {
+        if (!frameMeasured) return;
+        double t = benchNowMs();
+        cur.sec[static_cast<size_t>(s)] += t - lapT;
+        lapT = t;
+    }
+
+    // After the swap + event poll: the frame is complete.
+    void endFrame() {
+        if (!frameMeasured) return;
+        lap(webbench::Section::Swap);
+        cur.busyMs = benchNowMs() - frameStart;
+        const FrameAccum& f = g_frame;
+        cur.chunkUpdateMs = f.chunkUpdateMs;
+        cur.drainMs = f.drainMs;
+        cur.cullMs = f.cullMs;
+        cur.opaqueMs = f.opaquePassMs;
+        cur.torchMs = f.torchPassMs;
+        cur.liquidMs = f.liquidPassMs;
+        cur.uploadMs = f.meshUploadMs;
+        cur.syncMeshMs = f.meshBuildMs;
+        cur.meshUploads = f.meshUploads;
+        cur.syncMeshBuilds = f.meshBuilds;
+        cur.chunksIntegrated = f.chunksIntegrated;
+        cur.meshQueued = f.meshBuildsQueued;
+        cur.uploadBytes = static_cast<double>(f.meshUploadBytes);
+        cur.chunkDrawCalls = f.opaqueDrawCalls + f.waterDrawCalls;
+        cur.tris = f.opaqueTriangles + f.waterTriangles;
+        cur.chunksRendered = f.chunksRendered;
+        cur.glDraws = webbenchJsCounter(0);
+        cur.glCalls = webbenchJsCounter(1);
+        cur.glUniforms = webbenchJsCounter(2);
+        cur.glState = webbenchJsCounter(3);
+        cur.glBufferBytes = webbenchJsCounter(4);
+        cur.glTexUploads = webbenchJsCounter(5);
+        rec.addFrame(cur);
+    }
+
+    void pinCamera(double now) {
+        if (!opt.hasPose) return;
+        glm::vec3 eye = opt.eye;
+        if (phase == Phase::Measure && opt.fly > 0.0f) {
+            float yr = glm::radians(opt.yaw);
+            eye += glm::vec3(std::cos(yr), 0.0f, std::sin(yr)) * opt.fly * static_cast<float>(now - measureStart);
+        }
+        player.getCamera().setWalkMode(false);
+        player.getCamera().setPosition(eye);
+        player.getCamera().resetMotion();
+        player.setYawPitch(opt.yaw, opt.pitch);
+    }
+
+    std::string config(int rd) const {
+        char buf[512];
+        std::snprintf(buf, sizeof buf,
+                      "seed=%u at=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f rd=%d fancy=%d greedy=%d cave=%d fly=%.1f "
+                      "uncapped=%d glcount=%d settled=%.1fs%s",
+                      opt.seed, opt.eye.x, opt.eye.y, opt.eye.z, opt.yaw, opt.pitch, rd, g_fancyLeaves ? 1 : 0,
+                      g_greedyMeshing ? 1 : 0, g_caveCulling ? 1 : 0, opt.fly, opt.uncapped ? 1 : 0,
+                      opt.glCount ? 1 : 0, settledAfter, timedOut ? "(timeout)" : "");
+        return std::string(buf) + " " + webbenchPageInfo();
+    }
+
+    // Once per Playing frame, before the swap. Returns true when the run
+    // just finished (desktop then closes the window).
+    bool control(NetSession& net) {
+        if (!active() || currentState != GameState::Playing || !w) return false;
+        double now = benchNowMs() / 1000.0;
+        if (phase == Phase::Loading) {
+            phase = Phase::Settle;
+            settleStart = now;
+            double t = net.syncedTime(glfwGetTime());
+            net.advanceClock(daycycle::secondsUntil(t, daycycle::NOON));
+#ifdef __EMSCRIPTEN__
+            if (opt.uncapped) emscripten_set_main_loop_timing(EM_TIMING_SETIMMEDIATE, 0);
+#endif
+            if (opt.benchSeconds <= 0.0) {
+                pinCamera(now);
+                phase = Phase::Done; // staged only: the camera is free from here
+                std::cout << "[webbench] staged (no bench= given)" << std::endl;
+                return false;
+            }
+        }
+        if (phase == Phase::Settle) {
+            pinCamera(now);
+            // Off-screen dirty chunks are only rebuilt when they come into
+            // view; queue them so streamingIdle() can settle (as --benchmark).
+            w->chunkManager->settleDirtyMeshes();
+            idleFrames = w->chunkManager->streamingIdle() ? idleFrames + 1 : 0;
+            timedOut = now - settleStart >= opt.settleTimeout;
+            if (idleFrames >= SETTLE_IDLE_FRAMES || timedOut) {
+                settledAfter = now - settleStart;
+                std::cout << "[webbench] settled after " << settledAfter << " s, "
+                          << w->chunkManager->chunks.size() << " chunks" << (timedOut ? " (timed out)" : "")
+                          << "; measuring " << opt.benchSeconds << " s" << std::endl;
+                phase = Phase::Measure;
+                measureStart = now;
+                rec.clear();
+            }
+            return false;
+        }
+        // Measure
+        pinCamera(now);
+        if (now - measureStart < opt.benchSeconds) return false;
+        webbenchJsEndFrame();
+        rec.gpuMs = webbenchJsGpuSamples();
+        std::string line = rec.summary(opt.label, now - measureStart, (int)w->chunkManager->chunks.size(),
+                                       config(w->chunkManager->getRenderDistance()));
+        std::cout << line << std::endl;
+        webbenchPublish(line);
+        phase = Phase::Done;
+        frameMeasured = false;
+        return true;
+    }
+};
+static WebBenchRun g_webbench;
+
 int main(int argc, char* argv[]) {
+    std::string webbenchQuery; // web: the page's ?query; desktop: --webbench "<query>"
 #ifdef __EMSCRIPTEN__
     (void)argc;
     (void)argv;
+    webbenchQuery = webbenchQueryString();
 #else
     bool benchmarkMode = false;
     bool headlessMode = false;
@@ -743,6 +1054,12 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
             ++i;
+        } else if (arg == "--webbench") {
+            if (i + 1 >= argc) {
+                std::cerr << "--webbench needs a query string, e.g. \"seed=42&at=0,100,0&bench=10\"\n";
+                return 1;
+            }
+            webbenchQuery = argv[++i];
         } else if (arg == "--fancy-leaves") {
             if (!intArg(i, 0, 1, v)) return 1;
             benchFancyLeaves = v != 0;
@@ -1186,6 +1503,43 @@ int main(int argc, char* argv[]) {
             currentState = GameState::Loading;
         }
 #endif
+        // Web bench harness (web_bench.h): skip the menus into a throwaway
+        // Creative world staged from the URL query.
+        if (!webbenchQuery.empty()) {
+            std::string err;
+            if (!webbench::parseQuery(webbenchQuery, g_webbench.opt, err))
+                std::cout << "[webbench] ignoring query: " << err << std::endl;
+            else if (g_webbench.opt.enabled) {
+                webbench::Options& o = g_webbench.opt;
+                // Nothing this session writes reaches IndexedDB: the bench
+                // world never shows up in the world list.
+                WorldSave::persistenceEnabled = false;
+                std::error_code ec;
+                std::filesystem::remove_all("saves/_webbench", ec);
+                if (o.renderDistance > 0) gameSettings.renderDistance = o.renderDistance;
+                if (o.fancyLeaves >= 0) gameSettings.fancyLeaves = o.fancyLeaves != 0;
+                if (o.greedy >= 0) gameSettings.greedyMeshing = o.greedy != 0;
+                if (o.caveCulling >= 0) gameSettings.caveCulling = o.caveCulling != 0;
+                applySettings();
+                switchToWorld("_webbench", o.seed, "_webbench", GameMode::Creative);
+                w->mobManager->setSpawningEnabled(false);
+                if (o.mute) menuObj.muteAll();
+                if (o.hasPose) {
+                    g_placeAtSpawn = false;
+                    player.getCamera().setPosition(o.eye);
+                    player.setYawPitch(o.yaw, o.pitch);
+                }
+                glm::vec3 p = player.getPosition();
+                g_loadingSpawnCx = (int)std::floor(p.x / (float)CHUNK_SIZE);
+                g_loadingSpawnCz = (int)std::floor(p.z / (float)CHUNK_SIZE);
+                g_loadingStartTime = glfwGetTime();
+                g_loadingWorldName = "_webbench";
+                currentState = GameState::Loading;
+                g_webbench.phase = WebBenchRun::Phase::Loading;
+                webbenchInstallJs(o.glCount);
+                std::cout << "[webbench] staging seed=" << o.seed << " bench=" << o.benchSeconds << " s" << std::endl;
+            }
+        }
 
         EntityCubeRenderer entityCubes;
         TorchModel torchModel;
@@ -1916,6 +2270,7 @@ int main(int argc, char* argv[]) {
 
         // Extract loop body into a lambda for Emscripten compatibility
         auto mainLoopBody = [&]() {
+            g_webbench.beginFrame();
             GLFWwindow* window = g_window;
             Shader& shaderProgram = *g_shader;
             UIRenderer& uiRenderer = *g_uiRenderer;
@@ -2183,6 +2538,7 @@ int main(int argc, char* argv[]) {
             glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+            g_webbench.lap(webbench::Section::Pre);
             // Delta time — computed before player update so movement is frame-rate independent
             double currentTime = glfwGetTime();
             float dt = (float)(currentTime - lastFrameTime);
@@ -2325,6 +2681,7 @@ int main(int argc, char* argv[]) {
                 netSession.poll(netNow);
                 netSession.tickBroadcast(player, netNow);
             }
+            g_webbench.lap(webbench::Section::Player);
             if (currentState == GameState::Playing) {
                 // Mobs read the player + time of day during this update.
                 MobManager::PlayerState mobView;
@@ -2354,6 +2711,7 @@ int main(int argc, char* argv[]) {
             player.getCamera().setShake(w ? w->cameraShake : 0.0f, glfwGetTime());
             glm::mat4 viewProjection = projection * player.getViewMatrix();
 
+            g_webbench.lap(webbench::Section::World);
             // --- Billboard rendering (separate shader, no terrain features) ---
             if (!underwater) {
                 billboardShader.use();
@@ -2555,12 +2913,14 @@ int main(int argc, char* argv[]) {
 
             } // end !underwater sky rendering
 
+            g_webbench.lap(webbench::Section::Sky);
             // Restore world shader after billboards
             shaderProgram.use();
             shaderProgram.setFloat("entityTint", 1.0f);
             shaderProgram.setVec3("entityColor", glm::vec3(1.0f));
             TextureArray::bind();
             chunksRendered = w->render(shaderProgram, viewProjection, player.getPosition(), &torchModel, glfwGetTime());
+            g_webbench.lap(webbench::Section::Terrain);
 
             // Primed TNT entities — drawn after opaque chunks so they
             // correctly sort against the terrain. Chunk shader is already
@@ -2670,6 +3030,7 @@ int main(int argc, char* argv[]) {
                 shaderProgram.setVec3("entityColor", glm::vec3(1.0f));
             }
 
+            g_webbench.lap(webbench::Section::Entities);
             // Clouds: texture-based infinite tiling with 3D volume
             if (!underwater) {
                 constexpr float CLOUD_Y_TOP = (float)(CHUNK_HEIGHT + 30) + CLOUD_DEPTH;
@@ -2719,6 +3080,7 @@ int main(int argc, char* argv[]) {
                 shaderProgram.use();
             }
 
+            g_webbench.lap(webbench::Section::Clouds);
             // Smoke particles (explosion plumes). Drawn after chunks/clouds
             // with alpha blending enabled so they fade softly into whatever
             // is behind them.
@@ -2904,6 +3266,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
+            g_webbench.lap(webbench::Section::Effects);
             // First-person hand: the held item (or the bare arm) in view
             // space, posed as Minecraft's ItemInHandRenderer does
             // (held_item_pose.h), lit by the environment at the eye.
@@ -2998,6 +3361,7 @@ int main(int argc, char* argv[]) {
                 glEnable(GL_CULL_FACE);
             }
 
+            g_webbench.lap(webbench::Section::Hand);
             // On fire: flickering flame tongues rising from the bottom edge.
             if (currentState == GameState::Playing && player.isOnFire() && !player.isDead()) {
                 uiRenderer.begin(windowWidth, windowHeight);
@@ -3214,6 +3578,15 @@ int main(int argc, char* argv[]) {
                 }
             }
 #endif
+            g_webbench.lap(webbench::Section::Ui);
+            if (g_webbench.active()) {
+                webbenchJsEndFrame();
+                if (g_webbench.control(netSession)) {
+#ifndef __EMSCRIPTEN__
+                    glfwSetWindowShouldClose(window, GLFW_TRUE);
+#endif
+                }
+            }
             {
                 ZoneScopedN("glfwSwapBuffers");
                 glfwSwapBuffers(window);
@@ -3222,6 +3595,7 @@ int main(int argc, char* argv[]) {
                 ZoneScopedN("glfwPollEvents");
                 glfwPollEvents();
             }
+            g_webbench.endFrame();
             FrameMark;
         }; // end mainLoopBody lambda
 

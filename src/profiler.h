@@ -12,6 +12,11 @@
 #include "gl_header.h"
 #include <GLFW/glfw3.h>
 
+#include <chrono>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #if defined(_WIN32)
 #include <windows.h>
 #include <psapi.h>
@@ -72,6 +77,18 @@ struct FrameAccum {
     size_t memPendingMeshBytes = 0;
     // Process RSS (resident set size) in bytes, sampled OS-side.
     size_t processRssBytes = 0;
+    // Main-thread zones for the web bench harness (web_bench.h), ms.
+    double chunkUpdateMs = 0; // ChunkManager::update
+    double drainMs = 0;       // ChunkManager::drainResults (integration + light + mesh queueing)
+    double cullMs = 0;        // World::render frustum + cave-culling BFS
+    double opaquePassMs = 0;  // World::render pass 1 (includes uploads / sync builds on the render path)
+    double torchPassMs = 0;
+    double liquidPassMs = 0;
+    double meshUploadMs = 0; // Chunk::uploadMesh, wherever it runs
+    int meshUploads = 0;
+    size_t meshUploadBytes = 0;
+    int chunksIntegrated = 0;
+    int meshBuildsQueued = 0; // async mesh requests (snapshot taken on the main thread)
 
     void reset() {
         size_t keepChunk = chunkMemoryBytes;
@@ -95,6 +112,25 @@ struct FrameAccum {
 
 // Global accumulator — cheaply written to from hot paths
 inline FrameAccum g_frame;
+
+// Millisecond clock for main-thread zones (performance.now() on the web).
+inline double benchNowMs() {
+#ifdef __EMSCRIPTEN__
+    return emscripten_get_now();
+#else
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+}
+
+// Adds the scope's duration to `acc` (one of the g_frame zone fields).
+struct AccumZone {
+    double* acc;
+    double t0;
+    explicit AccumZone(double& a) : acc(&a), t0(benchNowMs()) {}
+    ~AccumZone() { *acc += benchNowMs() - t0; }
+    AccumZone(const AccumZone&) = delete;
+    AccumZone& operator=(const AccumZone&) = delete;
+};
 
 struct FrameProfile {
     double totalMs = 0;

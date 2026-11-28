@@ -66,6 +66,7 @@ set(COMMON_SOURCES
     src/inventory.cpp
     src/world_save.cpp
     src/level_data.cpp
+    src/web_bench.cpp
     src/open_url.cpp
     src/world_directory.cpp
     src/light_propagation.cpp
@@ -330,6 +331,7 @@ else()
         tests/test_items.cpp
         tests/test_held_item_pose.cpp
         tests/test_audio_assets.cpp
+        tests/test_web_bench.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp
@@ -357,6 +359,7 @@ else()
         src/light_propagation.cpp
         src/world_directory.cpp
         src/level_data.cpp
+        src/web_bench.cpp
         src/net/net_protocol.cpp
         src/mob.cpp
         src/mob_ai.cpp
