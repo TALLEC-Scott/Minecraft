@@ -5,6 +5,7 @@
 
 #include <memory>
 
+#include "snow_layer.h"
 #include "TerrainGenerator.h"
 #include "biome.h"
 #include "mining.h"
@@ -77,7 +78,7 @@ TEST_F(TundraTest, StillWaterFreezesOnlyInTundra) {
 }
 
 TEST_F(TundraTest, SnowFieldWithSparseSpruce) {
-    int snow = 0, cols = 0, trunks = 0;
+    int snow = 0, cols = 0, trunks = 0, layered = 0;
     for (int cx = INNER_CX - 3; cx <= INNER_CX + 3; cx++)
         for (int cz = INNER_CZ - 3; cz <= INNER_CZ + 3; cz++) {
             GenChunk c(terrain, cx, cz);
@@ -89,18 +90,49 @@ TEST_F(TundraTest, SnowFieldWithSparseSpruce) {
                     cols++;
                     if (c.at(x, h, z) == SNOW) snow++;
                     if (c.at(x, h + 1, z) == SPRUCE_LOG) trunks++;
-                    // Nothing but trees, rocks and ice ever stands on tundra snow.
+                    // Nothing but trees, rocks, ice and snow cover ever stands on tundra snow.
                     const block_type above = c.at(x, h + 1, z);
                     EXPECT_TRUE(above == AIR || above == SPRUCE_LOG || above == SPRUCE_LEAVES || above == ICE ||
-                                above == STONE || above == COBBLESTONE || above == SNOW)
+                                above == STONE || above == COBBLESTONE || above == SNOW || above == SNOW_LAYER)
                         << static_cast<int>(above);
+                    if (above == SNOW_LAYER) layered++;
                 }
         }
     ASSERT_GT(cols, 5000);
     EXPECT_GT(snow, cols * 8 / 10);
+    // Open ground is snowed over (the rest is under trees, rocks or ice).
+    EXPECT_GT(layered, cols * 8 / 10);
     // Sparse: well under one tree per 64 columns on average, but some.
     EXPECT_GT(trunks, 0);
     EXPECT_LT(trunks, cols / 64);
+}
+
+// Snow lies on the topmost block of every tundra column, tree tops
+// included: never under a canopy, never on ice, never stacked.
+TEST_F(TundraTest, SnowLayersCoverTheTopmostBlock) {
+    int onLeaves = 0;
+    for (int cx = INNER_CX - 3; cx <= INNER_CX + 3; cx++)
+        for (int cz = INNER_CZ - 3; cz <= INNER_CZ + 3; cz++) {
+            GenChunk c(terrain, cx, cz);
+            for (int x = 0; x < CHUNK_SIZE; x++)
+                for (int z = 0; z < CHUNK_SIZE; z++) {
+                    if (c.biomes[x][z] != BIOME_TUNDRA) continue;
+                    int top = CHUNK_HEIGHT - 1;
+                    while (top > 0 && c.at(x, top, z) == AIR) top--;
+                    for (int y = 0; y < top; y++)
+                        ASSERT_NE(c.at(x, y, z), SNOW_LAYER) << "snow layer below the column's top at y " << y;
+                    if (c.at(x, top, z) != SNOW_LAYER) {
+                        // Bare tops: ice, water, plants.
+                        EXPECT_FALSE(snow_layer::canRestOn(c.at(x, top, z)) && c.heights[x][z] >= sea)
+                            << static_cast<int>(c.at(x, top, z));
+                        continue;
+                    }
+                    const block_type under = c.at(x, top - 1, z);
+                    EXPECT_TRUE(snow_layer::canRestOn(under)) << static_cast<int>(under);
+                    if (under == SPRUCE_LEAVES) onLeaves++;
+                }
+        }
+    EXPECT_GT(onLeaves, 0) << "tree tops are snowed over too";
 }
 
 TEST_F(TundraTest, Deterministic) {

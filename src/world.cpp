@@ -136,6 +136,12 @@ void World::destroyBlock(glm::vec3 position, std::vector<glm::ivec3>* popped) co
 
     popTorchesSupportedBy({bx, by, bz}, popped);
 
+    // A snow layer lies on the block below it, so it goes with that block.
+    if (by + 1 < CHUNK_HEIGHT) {
+        Cube* above = getBlock(bx, by + 1, bz);
+        if (above && above->getType() == SNOW_LAYER) destroyBlock(glm::vec3(bx, by + 1, bz));
+    }
+
     // A two-block plant goes as a whole: break its other half too (that
     // call finds this cell already air, so it stops there).
     int dy = 0;

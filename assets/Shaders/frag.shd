@@ -105,9 +105,9 @@ void main() {
     vec4 texColor = texture(ourTexture, vec3(uv, texLayer));
     texColor.rgb *= entityColor;
 
-    // Cool-blue hue shift for snow (layer 13) so packed snow doesn't read
-    // as pure neutral white.
-    bool isSnow = (texLayer > 12.5 && texLayer < 13.5);
+    // Cool-blue hue shift for snow (layer 13, and 83: snow layers) so
+    // packed snow doesn't read as pure neutral white.
+    bool isSnow = (texLayer > 12.5 && texLayer < 13.5) || abs(texLayer - 83.0) < 0.5;
     if (isSnow) texColor.rgb *= vec3(0.93, 0.97, 1.06);
 
     // Leaf cutout (only branch that truly needs discard): oak 10, spruce 47,

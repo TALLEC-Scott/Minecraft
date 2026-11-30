@@ -350,7 +350,8 @@ static const char* heldSpritePath(ItemId id, bool& upright) {
     upright = false;
     if (const char* icon = itemIconPath(id)) return icon;
     block_type bt = itemBlock(id);
-    if (bt == AIR || bt == TORCH || !hasFlag(bt, BF_CROSS)) return nullptr;
+    // Snow layers are held as a block, not a flat sprite.
+    if (bt == AIR || bt == TORCH || bt == SNOW_LAYER || !hasFlag(bt, BF_CROSS)) return nullptr;
     upright = true;
     return TextureArray::layerPath(TextureArray::layerForType(bt));
 }

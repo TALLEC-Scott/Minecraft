@@ -14,6 +14,7 @@
 #include "mesh_types.h"
 #include "torch.h"
 #include "tracy_shim.h"
+#include "snow_layer.h"
 #include "vine.h"
 
 #include <algorithm>
@@ -494,6 +495,19 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
             crossIdx.push_back(b);
             opaqueBase += 4;
         };
+        if (bt == SNOW_LAYER) {
+            // A box lowered to a 2/16 slab in vert.shd (snow_layer.h): the
+            // top, and the sides nothing hides.
+            for (int f = 0; f < snow_layer::FACE_COUNT; ++f) {
+                if (f < 4 && !snow_layer::sideVisible(getTypeCross(lx + snow_layer::NEIGHBOR[f][0], ly,
+                                                                   lz + snow_layer::NEIGHBOR[f][2])))
+                    continue;
+                float quad[4][3];
+                snow_layer::faceCorners(wx, wy, wz, f, quad);
+                emitPlane(quad, static_cast<uint8_t>(f));
+            }
+            return;
+        }
         if (bt == VINE) {
             // One flat quad per covered side (vine.h), drawn double-sided
             // like the plants; normal faces away from the covered block.

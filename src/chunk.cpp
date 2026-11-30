@@ -4,6 +4,7 @@
 
 #include "chunk.h"
 #include "torch.h"
+#include "snow_layer.h"
 #include "vine.h"
 #include "light_data.h"
 #include "texture_array.h"
@@ -1037,6 +1038,20 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                         sm.crossIdx.push_back(b);
                         opaqueBase += 4;
                     };
+                    if (bt == SNOW_LAYER) {
+                        // A box lowered to a 2/16 slab in vert.shd (snow_layer.h).
+                        for (int f = 0; f < snow_layer::FACE_COUNT; ++f) {
+                            if (f < 4) {
+                                Cube* nb = getBlockCross(this, x + snow_layer::NEIGHBOR[f][0], y,
+                                                         z + snow_layer::NEIGHBOR[f][2], nx_neg, nx_pos, nz_neg, nz_pos);
+                                if (!snow_layer::sideVisible(nb ? nb->getType() : STONE)) continue;
+                            }
+                            float quad[4][3];
+                            snow_layer::faceCorners(wx, wy, wz, f, quad);
+                            emitPlane(quad, static_cast<uint8_t>(f));
+                        }
+                        continue;
+                    }
                     if (bt == VINE) {
                         // One flat quad per covered side (vine.h).
                         uint8_t sides = getWaterLevel(x, y, z);
