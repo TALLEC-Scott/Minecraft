@@ -98,6 +98,20 @@ TEST(FireRules, StandsOnSolidGroundOrNextToFuel) {
     EXPECT_TRUE(fire::canStand(5, 5, 5, at)) << "on the side of a log";
 }
 
+TEST(FireRules, SheetsOnBurningSidesUnlessStandingOnSomething) {
+    FakeFireWorld w;
+    auto at = [&](int x, int y, int z) { return w.blockAt(x, y, z); };
+    w.put(0, 0, 0, STONE);
+    w.put(1, 1, 0, WOOD);
+    EXPECT_EQ(fire::sideSheets(0, 1, 0, at), 0) << "on the ground: standing flames";
+    w.put(1, 5, 0, WOOD);   // +X (bit 0)
+    w.put(0, 5, -1, LEAVES); // -Z (bit 3)
+    w.put(-1, 5, 0, STONE); // not flammable: no sheet
+    EXPECT_EQ(fire::sideSheets(0, 5, 0, at), (1 << 0) | (1 << 3)) << "in the air: a sheet per burning side";
+    w.put(0, 4, 0, LEAVES);
+    EXPECT_EQ(fire::sideSheets(0, 5, 0, at), 0) << "on top of leaves: standing";
+}
+
 TEST(FireSpread, BurnsOutOnBareGround) {
     FakeFireWorld w;
     floor(w, 3);

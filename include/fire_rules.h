@@ -107,6 +107,21 @@ template <typename BlockAt> bool canStand(int x, int y, int z, BlockAt blockAt) 
     return (hasFlag(below, BF_SOLID) && !hasFlag(below, BF_LIQUID)) || hasFlammableNeighbour(x, y, z, blockAt);
 }
 
+// How a fire cell is drawn (Minecraft's fire models): standing flames when
+// the block below holds it up; otherwise a flat sheet of flame against
+// each flammable block beside it, like a vine on its side. Returns that
+// side mask, bit b = the side at SHEET_SIDE[b] (vine.h SIDE order, so the
+// meshers draw it with vine::quadCorners); 0 = standing flames.
+inline constexpr int SHEET_SIDE[4][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+template <typename BlockAt> uint8_t sideSheets(int x, int y, int z, BlockAt blockAt) {
+    const block_type below = blockAt(x, y - 1, z);
+    if (hasFlag(below, BF_SOLID) && !hasFlag(below, BF_LIQUID)) return 0;
+    uint8_t mask = 0;
+    for (int b = 0; b < 4; ++b)
+        if (isFlammable(blockAt(x + SHEET_SIDE[b][0], y, z + SHEET_SIDE[b][2]))) mask |= static_cast<uint8_t>(1u << b);
+    return mask; // none (held up from above only): standing flames too
+}
+
 // Minecraft's spread chance into an air cell with ignite odds `ignite`,
 // from a fire of age `age`: (ignite + 40 + difficulty × 7) / (age + 30),
 // halved in a humid biome. Compared against rand(limit) where limit is 100,

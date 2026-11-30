@@ -14,6 +14,7 @@
 #include "mesh_types.h"
 #include "torch.h"
 #include "tracy_shim.h"
+#include "fire_rules.h"
 #include "snow_layer.h"
 #include "vine.h"
 
@@ -527,6 +528,19 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                 }
             }
             return;
+        }
+        if (bt == FIRE) {
+            // Not standing on anything: a sheet of flame on each flammable
+            // side, laid like a vine (fire_rules.h sideSheets).
+            if (const uint8_t sheets = fire::sideSheets(lx, ly, lz, getTypeCross)) {
+                for (int s = 0; s < 4; ++s) {
+                    if ((sheets & (1u << s)) == 0) continue;
+                    float quad[4][3];
+                    vine::quadCorners(wx, wy, wz, s, quad);
+                    emitPlane(quad, vine::NORMAL_IDX[s]);
+                }
+                return;
+            }
         }
         if (bt == VINE) {
             // One flat quad per covered side (vine.h), drawn double-sided

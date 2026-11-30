@@ -4,6 +4,7 @@
 
 #include "chunk.h"
 #include "torch.h"
+#include "fire_rules.h"
 #include "snow_layer.h"
 #include "vine.h"
 #include "light_data.h"
@@ -1075,6 +1076,24 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                         }
                         continue;
+                    }
+                    if (bt == FIRE) {
+                        // Not standing on anything: a sheet of flame on each
+                        // flammable side, laid like a vine (fire_rules.h).
+                        auto typeAt = [&](int i, int j, int k) -> block_type {
+                            if (j < 0 || j >= CHUNK_HEIGHT) return AIR;
+                            Cube* c = getBlockCross(this, i, j, k, nx_neg, nx_pos, nz_neg, nz_pos);
+                            return c ? c->getType() : STONE;
+                        };
+                        if (const uint8_t sheets = fire::sideSheets(x, y, z, typeAt)) {
+                            for (int s = 0; s < 4; ++s) {
+                                if ((sheets & (1u << s)) == 0) continue;
+                                float quad[4][3];
+                                vine::quadCorners(wx, wy, wz, s, quad);
+                                emitPlane(quad, vine::NORMAL_IDX[s]);
+                            }
+                            continue;
+                        }
                     }
                     if (bt == VINE) {
                         // One flat quad per covered side (vine.h).

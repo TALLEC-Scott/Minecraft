@@ -816,6 +816,30 @@ TEST(ChunkMesh, GrassUnderSnowHasSnowySides) {
     }
 }
 
+// --- Fire (fire_rules.h sideSheets): standing flames on the ground, sheets on burning sides ---
+
+TEST(ChunkMesh, FireOnTheGroundStands) {
+    MeshInputs in;
+    in.setBlock(8, 39, 8, STONE);
+    in.setBlock(8, 40, 8, FIRE);
+    MeshData m = in.build();
+    ASSERT_EQ(m.crossIdx.size(), 2u * 6u) << "two crossed planes";
+    for (unsigned int i : m.crossIdx) EXPECT_EQ(opaqueVert(m, i).normalIdx, 4);
+}
+
+TEST(ChunkMesh, FireInTheAirClingsToBurningSides) {
+    MeshInputs in;
+    in.setBlock(8, 40, 8, FIRE);
+    in.setBlock(9, 40, 8, WOOD);   // +X
+    in.setBlock(8, 40, 7, LEAVES); // -Z
+    MeshData m = in.build();
+    ASSERT_EQ(m.crossIdx.size(), 2u * 6u) << "one sheet per burning side";
+    std::set<int> normals;
+    for (unsigned int i : m.crossIdx) normals.insert(opaqueVert(m, i).normalIdx);
+    // Each sheet faces away from the block it burns on (vine.h NORMAL_IDX).
+    EXPECT_EQ(normals, (std::set<int>{2, 0}));
+}
+
 // --- Fancy leaves: only faces against opaque blocks are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
 
 namespace {
