@@ -22,6 +22,25 @@ inline bool fancyLeafFaceVisible(block_type bt, block_type nbType) {
     return !(hasFlag(bt, BF_TRANSLUCENT) && hasFlag(nbType, BF_OPAQUE));
 }
 
+// A cube block's face (bt) shows against any neighbour that doesn't hide
+// it (cube.h hidesNeighbourFaces: air, liquids, quad-drawn blocks), unless
+// it is a liquid covering it (`liquidCovers`, e.g. lavaCoversFace); with
+// fancy leaves, also between leaves and against other blocks where
+// fancyLeafFaceVisible says so.
+inline bool solidFaceVisible(block_type bt, block_type nbType, bool liquidCovers, bool fancyLeaves) {
+    if (!hidesNeighbourFaces(nbType) && !(hasFlag(nbType, BF_LIQUID) && liquidCovers)) return true;
+    return fancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
+           fancyLeafFaceVisible(bt, nbType);
+}
+
+// A liquid cell's face (FACE_DEFS order; 5 = bottom, never drawn) shows
+// against any neighbour that doesn't hide it (cube.h hidesNeighbourFaces:
+// a poppy at the edge of a lava flow doesn't) except the same liquid; a
+// different liquid shows (lava next to water until it hardens).
+inline bool liquidFaceVisible(block_type bt, block_type nbType, int f) {
+    return f != 5 && !hidesNeighbourFaces(nbType) && nbType != bt;
+}
+
 // Minecraft-style water surface height as a fraction of the block.
 // Source blocks render at 15/16 ("last pixel missing"); flowing water
 // scales down by 2/16 per level; falling water renders full-height so

@@ -1,3 +1,5 @@
+#include "fire_rules.h"
+#include "fire_spread.h"
 #include "world.h"
 #include "entity_manager.h"
 #include "frustum.h"
@@ -26,6 +28,7 @@ World::World(unsigned int seed) : seed(seed) {
     this->entityManager = new EntityManager();
     this->particles = new ParticleSystem();
     this->blockEffects = new BlockEffects();
+    this->fireSpread = new FireSpread(seed ^ 0xF1AEu);
     this->mobManager = new MobManager(this, seed);
 }
 
@@ -248,6 +251,7 @@ bool World::placeBlock(glm::ivec3 position, block_type type, uint8_t state, uint
 World::~World() {
     delete this->mobManager;
     delete this->blockEffects;
+    delete this->fireSpread;
     delete this->particles;
     delete this->entityManager;
     delete this->waterSimulator;
@@ -427,6 +431,80 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
     return rendered;
 }
 
+namespace {
+
+// The world as fire sees it (fire_spread.h).
+class WorldFireAccess final : public FireWorld {
+  public:
+    WorldFireAccess(const World& w, double now) : world(w), now(now) {}
+    block_type blockAt(int x, int y, int z) const override {
+        if (y < 0 || y >= CHUNK_HEIGHT) return AIR;
+        const Cube* c = world.getBlock(x, y, z);
+        return c ? c->getType() : STONE; // unloaded: treat as inert rock
+    }
+    uint8_t stateAt(int x, int y, int z) const override {
+        const int cx = worldToChunk(x), cz = worldToChunk(z);
+        Chunk* c = world.chunkManager->getChunk(cx, cz);
+        return c ? c->getWaterLevel(worldToLocal(x, cx), y, worldToLocal(z, cz)) : 0;
+    }
+    void setBlock(int x, int y, int z, block_type t, uint8_t state) override {
+        const block_type old = blockAt(x, y, z);
+        // A block burning away: destroyBlock lets sky and block light back
+        // in, wakes liquids and pops what it held (torches, snow).
+        if (old != AIR && old != FIRE && old != t) world.destroyBlock(glm::vec3(x, y, z));
+        if (t == FIRE || old == FIRE) world.setBlock(x, y, z, t, state);
+    }
+    void primeTnt(int x, int y, int z) override { world.igniteTnt({x, y, z}, now); }
+    bool humid(int x, int z) const override {
+        const Biome b = world.terrainGenerator->getBiome(x, z);
+        return b == BIOME_JUNGLE || b == BIOME_SWAMPLAND;
+    }
+
+  private:
+    const World& world;
+    double now;
+};
+
+// Minecraft's random ticks, for lava lighting fires: 3 random cells per
+// 16³ section per game tick, in chunks within RANDOM_TICK_RADIUS of the
+// camera. A fire they find that isn't scheduled (loaded from a save) is
+// picked up again.
+constexpr int RANDOM_TICK_RADIUS = 8; // chunks, Minecraft's default simulation distance
+constexpr int RANDOM_TICKS_PER_SECTION = 3;
+
+void randomTicks(const World& world, WorldFireAccess& access, glm::vec3 camera, uint64_t tick, std::mt19937& rng) {
+    const int ccx = worldToChunk(static_cast<int>(std::floor(camera.x + 0.5f)));
+    const int ccz = worldToChunk(static_cast<int>(std::floor(camera.z + 0.5f)));
+    std::uniform_int_distribution<int> cell(0, 4095);
+    for (int cx = ccx - RANDOM_TICK_RADIUS; cx <= ccx + RANDOM_TICK_RADIUS; ++cx)
+        for (int cz = ccz - RANDOM_TICK_RADIUS; cz <= ccz + RANDOM_TICK_RADIUS; ++cz) {
+            Chunk* chunk = world.chunkManager->getChunk(cx, cz);
+            if (!chunk) continue;
+            for (int sy = 0; sy < CHUNK_HEIGHT / 16; ++sy)
+                for (int i = 0; i < RANDOM_TICKS_PER_SECTION; ++i) {
+                    const int r = cell(rng), lx = r & 15, ly = sy * 16 + ((r >> 4) & 15), lz = r >> 8;
+                    const block_type t = chunk->getBlockType(lx, ly, lz);
+                    if (t != LAVA && t != FIRE) continue;
+                    const glm::ivec3 p(cx * CHUNK_SIZE + lx, ly, cz * CHUNK_SIZE + lz);
+                    if (t == LAVA)
+                        world.fireSpread->lavaRandomTick(access, p, tick);
+                    else
+                        world.fireSpread->track(p, tick);
+                }
+        }
+}
+
+} // namespace
+
+bool World::igniteFire(glm::ivec3 p) const {
+    WorldFireAccess access(*this, lastUpdateTime);
+    if (access.blockAt(p.x, p.y, p.z) != AIR) return false;
+    auto blockAt = [&](int x, int y, int z) { return access.blockAt(x, y, z); };
+    if (!fire::canStand(p.x, p.y, p.z, blockAt)) return false;
+    fireSpread->ignite(access, p, 0, fireTicks);
+    return true;
+}
+
 void World::update(glm::vec3 cameraPosition, float dt, double now) const {
     ZoneScopedN("World::update");
     lastCameraPos = cameraPosition;
@@ -438,6 +516,21 @@ void World::update(glm::vec3 cameraPosition, float dt, double now) const {
     {
         ZoneScopedN("Water::updateAmbient");
         this->waterSimulator->updateAmbient(cameraPosition);
+    }
+    {
+        // Fire at Minecraft's 20 TPS; at most a few catch-up ticks a frame.
+        ZoneScopedN("Fire::tick");
+        lastUpdateTime = now;
+        fireAccumulator += dt;
+        static std::mt19937 tickRng(0x5EEDu);
+        WorldFireAccess access(*this, now);
+        for (int steps = 0; fireAccumulator >= 0.05f && steps < 4; ++steps) {
+            fireAccumulator -= 0.05f;
+            ++fireTicks;
+            fireSpread->tick(access, fireTicks);
+            randomTicks(*this, access, cameraPosition, fireTicks, tickRng);
+        }
+        if (fireAccumulator > 0.2f) fireAccumulator = 0.0f; // after a hitch, don't race to catch up
     }
     {
         ZoneScopedN("Block::effects");

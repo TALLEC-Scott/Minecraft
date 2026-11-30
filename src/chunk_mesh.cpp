@@ -14,6 +14,7 @@
 #include "mesh_types.h"
 #include "torch.h"
 #include "tracy_shim.h"
+#include "fire_rules.h"
 #include "snow_layer.h"
 #include "vine.h"
 
@@ -257,15 +258,12 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                     if (hasFlag(bt, BF_LIQUID)) {
                         // Against air, or a different liquid (lava next to water shows
                         // until it hardens).
-                        show = (f != 5) && (nbType == AIR || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
+                        show = liquidFaceVisible(bt, nbType, f);
                     } else {
                         bool covered = nbType == LAVA &&
                                        lavaCoversFace(nbType, fd.d, fd.d_sign,
                                                       nc[1] + 1 < CHUNK_HEIGHT ? getTypeCross(nc[0], nc[1] + 1, nc[2]) : AIR);
-                        show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
-                               (hasFlag(nbType, BF_LIQUID) && !covered) ||
-                               (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
-                                fancyLeafFaceVisible(bt, nbType));
+                        show = solidFaceVisible(bt, nbType, covered, useFancyLeaves);
                     }
                     // Grass sides under snow get the snowy texture (snow_layer.h).
                     const bool snowy = show && snow_layer::snowySide(bt, f, getTypeCross(c[0], c[1] + 1, c[2]));
@@ -527,6 +525,19 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                 }
             }
             return;
+        }
+        if (bt == FIRE) {
+            // Not standing on anything: a sheet of flame on each flammable
+            // side, laid like a vine (fire_rules.h sideSheets).
+            if (const uint8_t sheets = fire::sideSheets(lx, ly, lz, getTypeCross)) {
+                for (int s = 0; s < 4; ++s) {
+                    if ((sheets & (1u << s)) == 0) continue;
+                    float quad[4][3];
+                    vine::quadCorners(wx, wy, wz, s, quad);
+                    emitPlane(quad, vine::NORMAL_IDX[s]);
+                }
+                return;
+            }
         }
         if (bt == VINE) {
             // One flat quad per covered side (vine.h), drawn double-sided

@@ -87,6 +87,7 @@ struct MobContext {
     bool isSolid(int x, int y, int z) const;
     bool isWater(int x, int y, int z) const;
     bool isLava(int x, int y, int z) const;
+    bool isFire(int x, int y, int z) const; // a fire block (fire_rules.h)
     // Effective light: max(blockLight, skyLight - skyDarken).
     int lightAt(int x, int y, int z) const;
     // Integer block containing a world point (handles the +0.5 centering).

@@ -9,6 +9,8 @@
 //                 [--shot-time day|night]       default day (noon / midnight)
 //                 [--shot-frames N]             default 1, 50 ms apart
 //                 [--shot-item ID]              item id in hand (block ids too)
+//                 [--shot-interval MS]          time between frames (default 50)
+//                 [--shot-ignite X,Y,Z]         light a fire there once loaded
 //
 // Without --shot-at the player spawns normally. Pure parsing, unit-tested.
 
@@ -27,6 +29,9 @@ struct ScreenshotOptions {
     bool night = false;
     int frames = 1;
     int item = 0;
+    int intervalMs = 50;
+    bool hasIgnite = false;
+    glm::ivec3 ignite{0};
 
     bool enabled() const { return !dir.empty(); }
 
@@ -47,6 +52,12 @@ struct ScreenshotOptions {
         }
         if (opt == "--shot-frames") return parseInt(value, 1, 2000, frames);
         if (opt == "--shot-item") return parseInt(value, 0, 65535, item);
+        if (opt == "--shot-interval") return parseInt(value, 1, 60000, intervalMs);
+        if (opt == "--shot-ignite") {
+            char tail = 0;
+            hasIgnite = std::sscanf(value.c_str(), "%d,%d,%d%c", &ignite.x, &ignite.y, &ignite.z, &tail) == 3;
+            return hasIgnite;
+        }
         return false;
     }
 

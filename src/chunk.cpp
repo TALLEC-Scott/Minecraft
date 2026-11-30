@@ -4,6 +4,7 @@
 
 #include "chunk.h"
 #include "torch.h"
+#include "fire_rules.h"
 #include "snow_layer.h"
 #include "vine.h"
 #include "light_data.h"
@@ -702,17 +703,15 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                         if (hasFlag(bt, BF_LIQUID)) {
                             // Liquids: top + 4 sides, skip bottom. Render against air, or a
                             // different liquid (lava next to water shows until it hardens).
-                            show = (f != 5) && (nbType == AIR || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
+                            show = liquidFaceVisible(bt, nbType, f);
                         } else {
                             block_type above = AIR;
                             if (nbType == LAVA && nc[1] + 1 < CHUNK_HEIGHT) {
                                 Cube* a = getBlockCross(this, nc[0], nc[1] + 1, nc[2], nx_neg, nx_pos, nz_neg, nz_pos);
                                 above = a ? a->getType() : AIR;
                             }
-                            show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
-                                   (hasFlag(nbType, BF_LIQUID) && !lavaCoversFace(nbType, fd.d, fd.d_sign, above)) ||
-                                   (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
-                                    fancyLeafFaceVisible(bt, nbType));
+                            show = solidFaceVisible(bt, nbType, lavaCoversFace(nbType, fd.d, fd.d_sign, above),
+                                                    useFancyLeaves);
                         }
                         // Grass sides under snow get the snowy texture (snow_layer.h).
                         bool snowy = false;
@@ -1075,6 +1074,24 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                         }
                         continue;
+                    }
+                    if (bt == FIRE) {
+                        // Not standing on anything: a sheet of flame on each
+                        // flammable side, laid like a vine (fire_rules.h).
+                        auto typeAt = [&](int i, int j, int k) -> block_type {
+                            if (j < 0 || j >= CHUNK_HEIGHT) return AIR;
+                            Cube* c = getBlockCross(this, i, j, k, nx_neg, nx_pos, nz_neg, nz_pos);
+                            return c ? c->getType() : STONE;
+                        };
+                        if (const uint8_t sheets = fire::sideSheets(x, y, z, typeAt)) {
+                            for (int s = 0; s < 4; ++s) {
+                                if ((sheets & (1u << s)) == 0) continue;
+                                float quad[4][3];
+                                vine::quadCorners(wx, wy, wz, s, quad);
+                                emitPlane(quad, vine::NORMAL_IDX[s]);
+                            }
+                            continue;
+                        }
                     }
                     if (bt == VINE) {
                         // One flat quad per covered side (vine.h).

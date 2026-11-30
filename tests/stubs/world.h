@@ -21,6 +21,7 @@ class World {
     World() : chunkManager(new ChunkManager()) {}
     ~World() { delete chunkManager; }
 
+    void washAway(int x, int y, int z) const { setBlock(x, y, z, AIR); }
     void beginLightBatch() const {}
     void endLightBatch() const {}
 

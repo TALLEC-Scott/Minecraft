@@ -40,7 +40,9 @@ inline constexpr ItemId ITEM_DIAMOND_PICKAXE = 277;
 inline constexpr ItemId ITEM_DIAMOND_AXE = 278;
 inline constexpr ItemId ITEM_DIAMOND_SHOVEL = 279;
 inline constexpr ItemId ITEM_DIAMOND_SWORD = 280;
-inline constexpr ItemId LAST_ITEM = ITEM_DIAMOND_SWORD;
+inline constexpr ItemId ITEM_FLINT = 281;
+inline constexpr ItemId ITEM_FLINT_AND_STEEL = 282; // lights fire (fire_rules.h)
+inline constexpr ItemId LAST_ITEM = ITEM_FLINT_AND_STEEL;
 
 enum class ToolKind : uint8_t { None, Pickaxe, Axe, Shovel, Sword };
 
@@ -100,6 +102,8 @@ inline const ItemInfo* itemInfo(ItemId id) {
         /* 278 */ {"Diamond Axe",    "assets/Textures/items/diamond_axe.png",    ToolKind::Axe,     4, {9.0f, 1.0 / 1.0}, {}},
         /* 279 */ {"Diamond Shovel", "assets/Textures/items/diamond_shovel.png", ToolKind::Shovel,  4, {5.5f, 1.0 / 1.0}, {}},
         /* 280 */ {"Diamond Sword",  "assets/Textures/items/diamond_sword.png",  ToolKind::Sword,   4, {7.0f, 1.0 / 1.6}, {}},
+        /* 281 */ {"Flint",          "assets/Textures/items/flint.png",          ToolKind::None,    0, FIST_MELEE,        {}},
+        /* 282 */ {"Flint and Steel","assets/Textures/items/flint_and_steel.png",ToolKind::None,    0, FIST_MELEE,        {}},
     };
     // clang-format on
     static_assert(sizeof(items) / sizeof(items[0]) == LAST_ITEM - FIRST_ITEM + 1, "one row per item id");
@@ -255,6 +259,8 @@ inline const char* itemName(ItemId id) {
         return "Large Fern";
     case SNOW_LAYER:
         return "Snow Layer";
+    case FIRE:
+        return "Fire";
     default:
         return "?";
     }

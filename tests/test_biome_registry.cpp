@@ -86,6 +86,13 @@ TEST(ScreenshotOptionsTest, ParsesAStagedShot) {
     EXPECT_FLOAT_EQ(o.pitch, -30.0f);
     EXPECT_TRUE(o.night);
     EXPECT_EQ(o.frames, 40);
+    EXPECT_EQ(o.intervalMs, 50) << "default frame spacing";
+    EXPECT_FALSE(o.hasIgnite);
+    EXPECT_TRUE(o.parse("--shot-interval", "400"));
+    EXPECT_TRUE(o.parse("--shot-ignite", "-57,85,202"));
+    EXPECT_EQ(o.intervalMs, 400);
+    EXPECT_TRUE(o.hasIgnite);
+    EXPECT_EQ(o.ignite, glm::ivec3(-57, 85, 202));
 }
 
 TEST(ScreenshotOptionsTest, RejectsMalformedValues) {
@@ -96,4 +103,7 @@ TEST(ScreenshotOptionsTest, RejectsMalformedValues) {
     EXPECT_FALSE(o.parse("--shot-frames", "0"));
     EXPECT_FALSE(o.parse("--shot-frames", "12abc"));
     EXPECT_FALSE(o.parse("--screenshot", ""));
+    EXPECT_FALSE(o.parse("--shot-interval", "0"));
+    EXPECT_FALSE(o.parse("--shot-ignite", "1,2"));
+    EXPECT_FALSE(o.parse("--shot-ignite", "1,2,3x"));
 }

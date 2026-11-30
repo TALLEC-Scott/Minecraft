@@ -73,8 +73,13 @@ class WaterSimulator {
     // Blocks where lava met water and hardened since the last drain; the
     // game turns each into a hiss + smoke (BlockEffects) and clears it.
     std::vector<glm::ivec3> fizzes;
+    // Fire cells water just ran into (put out); BlockEffects plays the
+    // extinguish sound and clears it.
+    std::vector<glm::ivec3> doused;
 
   private:
+    // Removes a plant / torch / snow layer a liquid flows into.
+    void washAway(int x, int y, int z, bool byLava);
     struct Channel {
         const FluidRules* rules;
         std::unordered_set<glm::ivec3, IVec3Hash> activeBlocks;

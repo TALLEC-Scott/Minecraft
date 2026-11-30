@@ -128,3 +128,12 @@ TEST(LavaTest, RulesMatchMinecraft) {
     EXPECT_DOUBLE_EQ(LAVA_RULES.tickSeconds, 1.5); // 30 game ticks
     EXPECT_TRUE(WATER_RULES.infiniteSources);
 }
+
+TEST(LavaTest, BurnsPlantsItFlowsInto) {
+    LavaScene s;
+    s.world.setBlock(9, LavaScene::Y, 8, TALL_GRASS, 0);
+    s.place(LAVA, 8, LavaScene::Y, 8);
+    s.run(4);
+    EXPECT_EQ(typeAt(s.world, 9, LavaScene::Y, 8), LAVA) << "the grass is burnt away";
+    EXPECT_FALSE(s.sim.fizzes.empty()) << "with a hiss";
+}

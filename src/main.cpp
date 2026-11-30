@@ -745,7 +745,7 @@ int main(int argc, char* argv[]) {
             if (!intArg(i, 0, 1, v)) return 1;
             benchGreedy = v != 0;
         } else if (arg == "--screenshot" || arg == "--shot-at" || arg == "--shot-time" || arg == "--shot-frames" ||
-                   arg == "--shot-item") {
+                   arg == "--shot-item" || arg == "--shot-interval" || arg == "--shot-ignite") {
             if (i + 1 >= argc || !shot.parse(arg, argv[i + 1])) {
                 std::cerr << arg << ": bad or missing value (see screenshot_options.h)\n";
                 return 1;
@@ -3233,9 +3233,13 @@ int main(int argc, char* argv[]) {
                 static int shotFrame = 0, shotsTaken = 0;
                 static double lastShot = 0.0;
                 ++shotFrame;
-                if (shotFrame == 1) {
+                {
+                    // Pinned at noon / midnight for the whole capture (a long
+                    // recording would otherwise run into the next night).
                     double now = netSession.syncedTime(glfwGetTime());
                     netSession.advanceClock(daycycle::secondsUntil(now, shot.night ? daycycle::MIDNIGHT : daycycle::NOON));
+                }
+                if (shotFrame == 1) {
                     if (shot.item != 0) {
                         auto& inv = player.getInventory();
                         inv.slots[(size_t)player.getSelectedSlot()] = {static_cast<ItemId>(shot.item), 1};
@@ -3249,7 +3253,9 @@ int main(int argc, char* argv[]) {
                     player.setYawPitch(shot.yaw, shot.pitch);
                 }
                 double now = glfwGetTime();
-                if (shotFrame > ScreenshotOptions::SETTLE_FRAMES && now - lastShot >= 0.05) {
+                if (shotFrame == ScreenshotOptions::SETTLE_FRAMES && shot.hasIgnite && !w->igniteFire(shot.ignite))
+                    std::cerr << "--shot-ignite: fire can't stand at that cell\n";
+                if (shotFrame > ScreenshotOptions::SETTLE_FRAMES && now - lastShot >= shot.intervalMs / 1000.0) {
                     lastShot = now;
                     int fbw = 0, fbh = 0;
                     glfwGetFramebufferSize(window, &fbw, &fbh);

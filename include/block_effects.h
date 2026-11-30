@@ -28,6 +28,8 @@ class BlockEffects {
     static constexpr int AMBIENT_CHANCE = 200;
     static constexpr float HEARING_DISTANCE = 16.0f;
     static constexpr int MAX_FIZZES_PER_TICK = 4; // a big pour hardening at once stays one hiss, not 50
+    static constexpr int FIRE_SOUND_CHANCE = 24;  // 1 in N per sampled fire block (Minecraft)
+    static constexpr int FIRE_SMOKE_CHANCE = 6;   // 1 in N per sampled fire block
 
     BlockEffects() = default;
     ~BlockEffects();
@@ -40,12 +42,18 @@ class BlockEffects {
     // Hiss + smoke at `pos` (world position), e.g. an item burning in lava.
     // Heard from world.lastCameraPos.
     void fizz(const World& world, glm::vec3 pos);
+    // Flint and steel struck at `pos` (world position).
+    void ignite(const World& world, glm::vec3 pos);
+    // A fire put out at `pos` (punched, or water ran over it).
+    void extinguish(const World& world, glm::vec3 pos);
 
   private:
     static constexpr int VOICES = 3; // overlapping plays per sound
     using Voices = std::array<ma_sound*, VOICES>;
     Voices ambient{}, pop{}, hiss{};
-    std::array<int, 3> nextVoice{};
+    std::array<Voices, 3> fireCrackle{}, fireOut{}; // assets/Sounds/fire (three takes each)
+    Voices fireIgnite{};
+    std::array<int, 10> nextVoice{}; // 0 ambient, 1 pop, 2 hiss, 3..5 crackle, 6..8 out, 9 ignite
     bool audioLoaded = false;
     float accumulator = 0.0f;
     int fizzesThisTick = 0;

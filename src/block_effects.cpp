@@ -1,13 +1,15 @@
 #include "block_effects.h"
 
 #include <miniaudio.h>
+#include <string>
 
 #include "particle_system.h"
 #include "torch.h"
 #include "world.h"
 
 BlockEffects::~BlockEffects() {
-    for (Voices* v : {&ambient, &pop, &hiss})
+    for (Voices* v : {&ambient, &pop, &hiss, &fireCrackle[0], &fireCrackle[1], &fireCrackle[2], &fireOut[0],
+                      &fireOut[1], &fireOut[2], &fireIgnite})
         for (ma_sound*& s : *v) {
             if (!s) continue;
             ma_sound_uninit(s);
@@ -35,6 +37,12 @@ void BlockEffects::initAudio(ma_engine* engine) {
     loadVoices(engine, "assets/Sounds/liquid/lava.ogg", ambient);
     loadVoices(engine, "assets/Sounds/liquid/lavapop.ogg", pop);
     loadVoices(engine, "assets/Sounds/random/fizz.ogg", hiss);
+    for (int i = 0; i < 3; ++i) {
+        const std::string n = std::to_string(i + 1);
+        loadVoices(engine, ("assets/Sounds/fire/fire" + n + ".ogg").c_str(), fireCrackle[i]);
+        loadVoices(engine, ("assets/Sounds/fire/extinguish" + n + ".ogg").c_str(), fireOut[i]);
+    }
+    loadVoices(engine, "assets/Sounds/fire/ignite.ogg", fireIgnite);
     audioLoaded = true;
 }
 
@@ -58,6 +66,23 @@ void BlockEffects::fizz(const World& world, glm::vec3 pos) {
     play(hiss, nextVoice[2], 0.5f * falloff, 2.6f + (rand01() - rand01()) * 0.8f);
 }
 
+void BlockEffects::ignite(const World& world, glm::vec3 pos) {
+    // Minecraft: volume 1.0, pitch 0.8..1.2.
+    float falloff = 1.0f - glm::distance(pos, world.lastCameraPos) / HEARING_DISTANCE;
+    play(fireIgnite, nextVoice[9], falloff, 0.8f + rand01() * 0.4f);
+}
+
+void BlockEffects::extinguish(const World& world, glm::vec3 pos) {
+    if (fizzesThisTick >= MAX_FIZZES_PER_TICK) return;
+    ++fizzesThisTick;
+    world.particles->spawnFizzSmoke(pos);
+    // Minecraft: volume 0.5 (its pitch-up suits Minecraft's own sample; this
+    // one is already a hiss, so it keeps its pitch, ± 0.2).
+    float falloff = 1.0f - glm::distance(pos, world.lastCameraPos) / HEARING_DISTANCE;
+    const int take = std::uniform_int_distribution<int>(0, 2)(rng);
+    play(fireOut[take], nextVoice[6 + take], 0.5f * falloff, 1.0f + (rand01() - rand01()) * 0.2f);
+}
+
 void BlockEffects::update(const World& world, glm::vec3 listener, float dt) {
     accumulator += dt;
     bool tickDue = accumulator >= 0.05f;
@@ -69,6 +94,8 @@ void BlockEffects::update(const World& world, glm::vec3 listener, float dt) {
     // Block N spans [N-0.5, N+0.5); smoke starts on the hardened block's top.
     for (const glm::ivec3& b : world.waterSimulator->fizzes) fizz(world, glm::vec3(b) + glm::vec3(0.0f, 0.5f, 0.0f));
     world.waterSimulator->fizzes.clear();
+    for (const glm::ivec3& b : world.waterSimulator->doused) extinguish(world, glm::vec3(b));
+    world.waterSimulator->doused.clear();
     if (!tickDue) return;
 
     WorldResolver resolver(world.chunkManager);
@@ -84,6 +111,21 @@ void BlockEffects::update(const World& world, glm::vec3 listener, float dt) {
             // Flame just above the stick's tip (a wall torch's leans away from its wall).
             uint8_t s = loc.chunk->getWaterLevel(loc.lx, y, loc.lz);
             world.particles->spawnTorchFlame(torch::tip({x, y, z}, s) + glm::vec3(0.0f, 0.03f, 0.0f));
+            continue;
+        }
+        if (t == FIRE) {
+            // Minecraft's fire animateTick: an occasional crackle (volume
+            // 1..2 there, halved here; pitch 0.3..1), and smoke rising off it.
+            glm::vec3 p(x + rand01() - 0.5f, y + 0.2f + rand01() * 0.5f, z + rand01() - 0.5f);
+            if (std::uniform_int_distribution<int>(0, FIRE_SMOKE_CHANCE - 1)(rng) == 0)
+                world.particles->spawnFizzSmoke(p);
+            if (std::uniform_int_distribution<int>(0, FIRE_SOUND_CHANCE - 1)(rng) == 0) {
+                // Heard a little farther than lava: it's louder (up to 2).
+                float falloff = 1.0f - glm::distance(p, listener) / (2.0f * HEARING_DISTANCE);
+                const int take = std::uniform_int_distribution<int>(0, 2)(rng);
+                play(fireCrackle[take], nextVoice[3 + take], (1.0f + rand01()) * 0.5f * falloff,
+                     0.3f + rand01() * 0.7f);
+            }
             continue;
         }
         if (t != LAVA) continue;

@@ -90,11 +90,12 @@ enum block_type : uint8_t {
     DOUBLE_TALL_GRASS_TOP,
     LARGE_FERN,
     LARGE_FERN_TOP,
-    SNOW_LAYER // 2/16-block slab of snow on top of a block (snow_layer.h)
+    SNOW_LAYER, // 2/16-block slab of snow on top of a block (snow_layer.h)
+    FIRE        // burning cell; age 0..15 in the state byte (fire_rules.h)
 };
-// Number of block_type values; keep SNOW_LAYER (the last one) in sync.
+// Number of block_type values; keep FIRE (the last one) in sync.
 // Values are saved in chunk files and level.dat: append only.
-inline constexpr int BLOCK_TYPE_COUNT = static_cast<int>(SNOW_LAYER) + 1;
+inline constexpr int BLOCK_TYPE_COUNT = static_cast<int>(FIRE) + 1;
 
 // Values index tables (BIOME_DEFS in biome.cpp, mob spawn masks). Not saved
 // (recomputed from the seed), so they may be reordered. One BiomeDef each.
@@ -220,6 +221,8 @@ inline uint32_t getBlockFlags(block_type t) {
         /* LARGE_FERN_TOP        */ BF_TRANSPARENT | BF_CROSS,
         // Meshed in the plants' pass, walk-through (snow_layer.h).
         /* SNOW_LAYER            */ BF_TRANSPARENT | BF_CROSS,
+        // Animated sprite in the plants' pass, walk-through (fire_rules.h).
+        /* FIRE                  */ BF_TRANSPARENT | BF_CROSS,
     };
     // clang-format on
     int idx = static_cast<int>(t);
@@ -231,10 +234,22 @@ inline bool hasFlag(block_type t, uint32_t f) {
     return (getBlockFlags(t) & f) != 0;
 }
 
+// Does this block hide the faces of the blocks next to it (chunk_mesh.h
+// solidFaceVisible / liquidFaceVisible)? Air, liquids (lower than a block
+// when flowing) and anything drawn from quads (BF_CROSS: plants, torches,
+// vines, snow layers, fire) don't, so a new quad-drawn block only needs
+// BF_CROSS for its neighbours to stay drawn. A see-through cube such as
+// glass wouldn't either: it would join this list.
+inline bool hidesNeighbourFaces(block_type t) {
+    return t != AIR && !hasFlag(t, BF_LIQUID) && !hasFlag(t, BF_CROSS);
+}
+
 // Should this block count as a solid neighbor for ambient-occlusion?
 // Cross-quad plants (BF_CROSS) don't model solid geometry so they must
 // NOT cast AO shadows on adjacent cube faces. Liquid + air are also
-// excluded. Used by the mesh builders' opacity grid.
+// excluded. Used by the mesh builders' opacity grid. Kept apart from
+// hidesNeighbourFaces: the two can differ (leaves shade like Minecraft's
+// even when fancy leaves show the faces behind them; glass would do neither).
 inline bool isAOOccluder(block_type t) {
     return t != AIR && !hasFlag(t, BF_LIQUID) && !hasFlag(t, BF_CROSS);
 }
@@ -263,7 +278,7 @@ enum StepSound {
 };
 
 inline uint8_t getBlockLightEmission(block_type t) {
-    if (t == GLOWSTONE || t == LAVA) return 15;
+    if (t == GLOWSTONE || t == LAVA || t == FIRE) return 15;
     if (t == TORCH) return 14;
     return 0;
 }
@@ -327,6 +342,7 @@ inline StepSound getStepSound(block_type t) {
         /* LARGE_FERN            */ STEP_GRASS,
         /* LARGE_FERN_TOP        */ STEP_GRASS,
         /* SNOW_LAYER            */ STEP_SNOW,
+        /* FIRE                  */ STEP_NONE,
     };
     // clang-format on
     int idx = static_cast<int>(t);

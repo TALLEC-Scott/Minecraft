@@ -16,6 +16,7 @@ class BlockEffects;
 class MobManager;
 class ParticleSystem;
 class TorchModel;
+class FireSpread;
 
 class World {
   public:
@@ -40,6 +41,9 @@ class World {
     // Sides (vine.h) a vine placed at p without a state takes.
     uint8_t vineStateAt(glm::ivec3 p) const;
     void setBlock(int x, int y, int z, block_type type, uint8_t waterLevel = 0) const;
+    // A liquid flowing into a plant, torch or snow layer removes it, like
+    // breaking it (both halves of a two-block plant, a torch's light).
+    void washAway(int x, int y, int z) const { destroyBlock(glm::vec3(x, y, z)); }
     // Between these, setBlock defers its light updates and the end call
     // relights them all in one pass (WaterSimulator wraps each tick).
     void beginLightBatch() const { lightBatching = true; }
@@ -64,6 +68,14 @@ class World {
     MobManager* mobManager; // living mobs + projectiles, 20 TPS (see mob_manager.h)
     ParticleSystem* particles;
     BlockEffects* blockEffects; // ambient block sounds + particles (lava, torches)
+    FireSpread* fireSpread;     // fire automaton + lava ignition, 20 TPS (fire_spread.h)
+    // Lights a fire at `p` (flint and steel): only into air where fire may
+    // stand (fire_rules.h canStand). Returns whether it lit.
+    bool igniteFire(glm::ivec3 p) const;
+    // Game ticks run by the fire automaton (20 TPS).
+    mutable uint64_t fireTicks = 0;
+    mutable float fireAccumulator = 0.0f;
+    mutable double lastUpdateTime = 0.0;
 
     // Camera-shake magnitude set by explode(); main.cpp decays it per-frame
     // and offsets the view. Mutable because the World pointer is shared via

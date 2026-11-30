@@ -1418,3 +1418,38 @@ TEST(WaterSimulator, CornerAveragingClampedToCeiling) {
         }
     }
 }
+
+// --- Washing away (Minecraft: liquids remove plants, torches, snow layers) ---
+
+TEST(WaterSimulator, WashesAwayPlantsAndPutsOutFire) {
+    PedestalScene s;
+    const int y = PedestalScene::FLOOR_Y + 1;
+    s.world.setBlock(9, y, 8, TALL_GRASS, 0);
+    s.world.setBlock(10, y, 8, POPPY, 0);
+    s.world.setBlock(8, y, 9, TORCH, 0);
+    s.world.setBlock(8, y, 7, FIRE, 0);
+    s.world.setBlock(7, y, 8, SNOW_LAYER, 0);
+    s.world.setBlock(8, y, 8, WATER, 0);
+    s.sim.activate(8, y, 8);
+    runTicks(s.sim, 6);
+    EXPECT_EQ(getType(s.world, 9, y, 8), WATER) << "tall grass washed away";
+    EXPECT_EQ(getType(s.world, 10, y, 8), WATER) << "a flower too";
+    EXPECT_EQ(getType(s.world, 8, y, 9), WATER) << "a torch too";
+    EXPECT_EQ(getType(s.world, 8, y, 7), WATER) << "fire put out";
+    EXPECT_EQ(getType(s.world, 7, y, 8), WATER) << "a snow layer too";
+    EXPECT_FALSE(s.sim.doused.empty()) << "the fire's hiss is queued";
+}
+
+TEST(WaterSimulator, VinesHoldWaterBack) {
+    PedestalScene s;
+    const int y = PedestalScene::FLOOR_Y + 1;
+    for (int z = 7; z <= 9; ++z) s.world.setBlock(9, y, z, VINE, 1);
+    s.world.setBlock(8, y, 7, STONE, 0);
+    s.world.setBlock(8, y, 9, STONE, 0);
+    s.world.setBlock(7, y, 8, STONE, 0);
+    s.world.setBlock(8, y, 8, WATER, 0);
+    s.sim.activate(8, y, 8);
+    runTicks(s.sim, 6);
+    EXPECT_EQ(getType(s.world, 9, y, 8), VINE);
+    EXPECT_EQ(getType(s.world, 10, y, 8), AIR) << "nothing got past";
+}

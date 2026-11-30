@@ -89,6 +89,12 @@ void main() {
     // half-block positions can't express.
     bool isVine = abs(aTexLayer - 77.0) < 0.5;
     if (isVine) pos += NORMALS[int(aNormalIdx)] * 0.0625;
+    // Fire (85..92, fire_rules.h): sheets against a side sit 1/16 off it
+    // like vines; flames reach 1.4 blocks up, as in Minecraft.
+    if (aTexLayer > 84.5 && aTexLayer < 92.5) {
+        if (int(aNormalIdx + 0.5) != 4) pos += NORMALS[int(aNormalIdx)] * 0.0625;
+        if (aTexCoord.y > 0.5) pos.y += 0.4;
+    }
     // Snow layers (83, snow_layer.h) are meshed as a block-sized box: lower
     // its top to 2/16 of a block and squeeze the sides' texture to match.
     if (abs(aTexLayer - 83.0) < 0.5) {

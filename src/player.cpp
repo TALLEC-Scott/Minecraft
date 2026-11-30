@@ -7,6 +7,7 @@
 #include "mob_manager.h"
 #include "mobs/sheep.h"
 #include "net/net_session.h"
+#include "block_effects.h"
 #include "particle_system.h"
 #include "torch.h"
 #include "snow_layer.h"
@@ -243,6 +244,12 @@ void Player::handleInput(GLFWwindow* window, World* world) {
         } else if (targetBlock && targetBlock->getType() == CRAFTING_TABLE && !sneaking) {
             // Shift-click still places against the table, as in Minecraft.
             craftingTableRequested = true;
+        } else if (getSelectedItem() == ITEM_FLINT_AND_STEEL) {
+            // Lights the cell on the clicked face, if fire can stand there.
+            if (world->igniteFire(placementPos) && world->blockEffects)
+                world->blockEffects->ignite(*world, glm::vec3(placementPos));
+            isPunching = true;
+            punchStartTime = glfwGetTime();
         } else if (getSelectedBlockType() != AIR) {
             glm::vec3 camPos = camera.getPosition();
             int px = (int)std::floor(camPos.x);
@@ -302,6 +309,7 @@ void Player::handleInput(GLFWwindow* window, World* world) {
 
 void Player::breakTargeted(World* world, block_type type, ItemId tool) {
     playBreakSound(type);
+    if (type == FIRE && world->blockEffects) world->blockEffects->extinguish(*world, glm::vec3(targeted)); // punched out
     // Optimistic local apply — the host's DestroyApply echo will re-run
     // setBlock with the same AIR result (idempotent), so prediction is
     // "free" until we add host-side rejects.
@@ -371,6 +379,7 @@ void Player::updateHazards(World* world, double dt) {
     int feetY = (int)std::floor(eye.y - PLAYER_HEIGHT + 0.5f);
     block_type eyeT = typeAt(fx, (int)std::floor(eye.y + 0.5f), fz);
     block_type feetT = typeAt(fx, feetY, fz), chestT = typeAt(fx, feetY + 1, fz);
+    const bool bodyInFire = feetT == FIRE || chestT == FIRE;
     eyesInLava_ = eyeT == LAVA;
     bodyInLava = eyesInLava_ || feetT == LAVA || chestT == LAVA;
     eyesInWater_ = eyeT == WATER;
@@ -387,8 +396,12 @@ void Player::updateHazards(World* world, double dt) {
             fire.ignite(FireState::LAVA_FIRE_TICKS);
         } else if (bodyInWater) {
             fire.extinguish();
-        } else if (float dmg = fire.tick(); dmg > 0.0f) {
-            hurt(dmg, eye, false);
+        } else {
+            if (bodyInFire) {
+                hurt(FireState::FIRE_BLOCK_DAMAGE, eye, false);
+                fire.ignite(FireState::FIRE_BLOCK_TICKS);
+            }
+            if (float dmg = fire.tick(); dmg > 0.0f) hurt(dmg, eye, false);
         }
     }
 }
