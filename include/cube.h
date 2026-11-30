@@ -234,10 +234,22 @@ inline bool hasFlag(block_type t, uint32_t f) {
     return (getBlockFlags(t) & f) != 0;
 }
 
+// Does this block hide the faces of the blocks next to it (chunk_mesh.h
+// solidFaceVisible / liquidFaceVisible)? Air, liquids (lower than a block
+// when flowing) and anything drawn from quads (BF_CROSS: plants, torches,
+// vines, snow layers, fire) don't, so a new quad-drawn block only needs
+// BF_CROSS for its neighbours to stay drawn. A see-through cube such as
+// glass wouldn't either: it would join this list.
+inline bool hidesNeighbourFaces(block_type t) {
+    return t != AIR && !hasFlag(t, BF_LIQUID) && !hasFlag(t, BF_CROSS);
+}
+
 // Should this block count as a solid neighbor for ambient-occlusion?
 // Cross-quad plants (BF_CROSS) don't model solid geometry so they must
 // NOT cast AO shadows on adjacent cube faces. Liquid + air are also
-// excluded. Used by the mesh builders' opacity grid.
+// excluded. Used by the mesh builders' opacity grid. Kept apart from
+// hidesNeighbourFaces: the two can differ (leaves shade like Minecraft's
+// even when fancy leaves show the faces behind them; glass would do neither).
 inline bool isAOOccluder(block_type t) {
     return t != AIR && !hasFlag(t, BF_LIQUID) && !hasFlag(t, BF_CROSS);
 }

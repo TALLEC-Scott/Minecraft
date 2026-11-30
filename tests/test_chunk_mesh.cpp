@@ -210,6 +210,25 @@ TEST(ChunkMesh, WaterSourceBlockEmitsTopAndSides) {
     EXPECT_EQ(opaqueFaceCount(m), 0u);
 }
 
+TEST(ChunkMesh, QuadBlocksLiquidsAndAirHideNoNeighbourFaces) {
+    // Every block type: drawn from quads (BF_CROSS), a liquid or air, it
+    // hides no face of the stone, water and lava beside it; the rest do
+    // (cube.h hidesNeighbourFaces).
+    for (int i = 0; i < BLOCK_TYPE_COUNT; ++i) {
+        const auto t = static_cast<block_type>(i);
+        const bool hides = hidesNeighbourFaces(t);
+        EXPECT_EQ(hides, t != AIR && !hasFlag(t, BF_LIQUID) && !hasFlag(t, BF_CROSS)) << i;
+        EXPECT_EQ(solidFaceVisible(STONE, t, false, false), !hides) << "stone beside block " << i;
+        if (t != WATER) {
+            EXPECT_EQ(liquidFaceVisible(WATER, t, 0), !hides) << "water beside block " << i;
+        }
+        if (t != LAVA) {
+            EXPECT_EQ(liquidFaceVisible(LAVA, t, 0), !hides) << "lava beside block " << i;
+        }
+    }
+    EXPECT_FALSE(liquidFaceVisible(WATER, WATER, 0)) << "inside a pool";
+}
+
 TEST(ChunkMesh, LiquidSidesShowAgainstPlantsNotWalls) {
     // A plant doesn't hide a liquid's side (else the edge of a lava flow
     // beside a poppy is a hole onto the sky); a wall does.

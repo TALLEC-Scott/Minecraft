@@ -18,16 +18,27 @@
 // a leaf enclosed by leaves and solid blocks (as v0.11.2 did) left the
 // ground under bushes and the inside of crowns undrawn, so the sky showed
 // through two lined-up cut-outs.
-// A liquid cell's face (FACE_DEFS order; 5 = bottom, never drawn) shows
-// against anything that doesn't hide it: air, plants and other BF_CROSS
-// sprites (a poppy at the edge of a lava flow), or a different liquid
-// (lava next to water until it hardens).
-inline bool liquidFaceVisible(block_type bt, block_type nbType, int f) {
-    return f != 5 && (nbType == AIR || hasFlag(nbType, BF_CROSS) || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
-}
-
 inline bool fancyLeafFaceVisible(block_type bt, block_type nbType) {
     return !(hasFlag(bt, BF_TRANSLUCENT) && hasFlag(nbType, BF_OPAQUE));
+}
+
+// A cube block's face (bt) shows against any neighbour that doesn't hide
+// it (cube.h hidesNeighbourFaces: air, liquids, quad-drawn blocks), unless
+// it is a liquid covering it (`liquidCovers`, e.g. lavaCoversFace); with
+// fancy leaves, also between leaves and against other blocks where
+// fancyLeafFaceVisible says so.
+inline bool solidFaceVisible(block_type bt, block_type nbType, bool liquidCovers, bool fancyLeaves) {
+    if (!hidesNeighbourFaces(nbType) && !(hasFlag(nbType, BF_LIQUID) && liquidCovers)) return true;
+    return fancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
+           fancyLeafFaceVisible(bt, nbType);
+}
+
+// A liquid cell's face (FACE_DEFS order; 5 = bottom, never drawn) shows
+// against any neighbour that doesn't hide it (cube.h hidesNeighbourFaces:
+// a poppy at the edge of a lava flow doesn't) except the same liquid; a
+// different liquid shows (lava next to water until it hardens).
+inline bool liquidFaceVisible(block_type bt, block_type nbType, int f) {
+    return f != 5 && !hidesNeighbourFaces(nbType) && nbType != bt;
 }
 
 // Minecraft-style water surface height as a fraction of the block.

@@ -710,10 +710,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                                 Cube* a = getBlockCross(this, nc[0], nc[1] + 1, nc[2], nx_neg, nx_pos, nz_neg, nz_pos);
                                 above = a ? a->getType() : AIR;
                             }
-                            show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
-                                   (hasFlag(nbType, BF_LIQUID) && !lavaCoversFace(nbType, fd.d, fd.d_sign, above)) ||
-                                   (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
-                                    fancyLeafFaceVisible(bt, nbType));
+                            show = solidFaceVisible(bt, nbType, lavaCoversFace(nbType, fd.d, fd.d_sign, above),
+                                                    useFancyLeaves);
                         }
                         // Grass sides under snow get the snowy texture (snow_layer.h).
                         bool snowy = false;

@@ -263,10 +263,7 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                         bool covered = nbType == LAVA &&
                                        lavaCoversFace(nbType, fd.d, fd.d_sign,
                                                       nc[1] + 1 < CHUNK_HEIGHT ? getTypeCross(nc[0], nc[1] + 1, nc[2]) : AIR);
-                        show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
-                               (hasFlag(nbType, BF_LIQUID) && !covered) ||
-                               (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
-                                fancyLeafFaceVisible(bt, nbType));
+                        show = solidFaceVisible(bt, nbType, covered, useFancyLeaves);
                     }
                     // Grass sides under snow get the snowy texture (snow_layer.h).
                     const bool snowy = show && snow_layer::snowySide(bt, f, getTypeCross(c[0], c[1] + 1, c[2]));
