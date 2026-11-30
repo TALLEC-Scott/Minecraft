@@ -264,7 +264,7 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                         show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
                                (hasFlag(nbType, BF_LIQUID) && !covered) ||
                                (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
-                                fancyLeafFaceVisible(bt, nbType, nc, f ^ 1, getTypeCross));
+                                fancyLeafFaceVisible(bt, nbType));
                     }
                     int val = show ? (int)bt : -1;
                     mask[u][v] = val;

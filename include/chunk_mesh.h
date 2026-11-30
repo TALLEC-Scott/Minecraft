@@ -11,37 +11,15 @@
 #include "mesh_types.h"
 
 // Fancy leaves draw faces between leaves (and a solid block's faces against
-// leaves) so a canopy looks deep through its cut-out texels. Two kinds of
-// those faces can't be seen from outside the block grid's open cells, so
-// both meshers drop them:
-//  - a leaf's face against an opaque block (seen only from inside it);
-//  - any face pointing into an enclosed leaf: one whose six neighbours are
-//    all leaves or opaque. Reaching it takes a ray through two cut-out
-//    layers (the canopy's shell and the face behind it), which still draw.
-// The faces worth dropping are the inside of thick canopies (jungle
-// crowns, bushes), the bulk of a forest's triangles.
-// `bt` is the face's block, `nbType` the block it faces at chunk-local
-// `nc`, `back` the direction (0..5, FACE_DEFS order) pointing from `nc`
-// back to the face's block. `typeAt(x, y, z)` returns the block at
-// chunk-local coordinates up to one block outside the chunk along one
-// horizontal axis; leaves just across a chunk border count as open (their
-// neighbours aren't all known), so border faces stay drawn.
-inline bool leafCovers(block_type t) {
-    return hasFlag(t, BF_TRANSLUCENT) || hasFlag(t, BF_OPAQUE);
-}
-template <typename TypeAt>
-bool fancyLeafFaceVisible(block_type bt, block_type nbType, const int nc[3], int back, TypeAt typeAt) {
-    if (hasFlag(bt, BF_TRANSLUCENT) && hasFlag(nbType, BF_OPAQUE)) return false;
-    if (!hasFlag(nbType, BF_TRANSLUCENT)) return true;
-    if (nc[0] < 0 || nc[0] >= CHUNK_SIZE || nc[2] < 0 || nc[2] >= CHUNK_SIZE) return true;
-    static constexpr int DIRS[6][3] = {{0, 0, 1}, {0, 0, -1}, {-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
-    for (int s = 0; s < 6; s++) {
-        if (s == back) continue;
-        const int y = nc[1] + DIRS[s][1];
-        if (y < 0 || y >= CHUNK_HEIGHT) return true;
-        if (!leafCovers(typeAt(nc[0] + DIRS[s][0], y, nc[2] + DIRS[s][2]))) return true;
-    }
-    return false;
+// leaves) so a canopy looks deep through its cut-out texels. The one kind
+// of those faces that can never be seen is a leaf's face pressed against an
+// opaque block (the block covers it), so both meshers drop it. Every other
+// face can show through enough cut-outs in a row: dropping the faces around
+// a leaf enclosed by leaves and solid blocks (as v0.11.2 did) left the
+// ground under bushes and the inside of crowns undrawn, so the sky showed
+// through two lined-up cut-outs.
+inline bool fancyLeafFaceVisible(block_type bt, block_type nbType) {
+    return !(hasFlag(bt, BF_TRANSLUCENT) && hasFlag(nbType, BF_OPAQUE));
 }
 
 // Minecraft-style water surface height as a fraction of the block.
