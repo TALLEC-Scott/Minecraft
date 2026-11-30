@@ -703,7 +703,7 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                         if (hasFlag(bt, BF_LIQUID)) {
                             // Liquids: top + 4 sides, skip bottom. Render against air, or a
                             // different liquid (lava next to water shows until it hardens).
-                            show = (f != 5) && (nbType == AIR || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
+                            show = liquidFaceVisible(bt, nbType, f);
                         } else {
                             block_type above = AIR;
                             if (nbType == LAVA && nc[1] + 1 < CHUNK_HEIGHT) {

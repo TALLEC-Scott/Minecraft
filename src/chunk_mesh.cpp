@@ -258,7 +258,7 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                     if (hasFlag(bt, BF_LIQUID)) {
                         // Against air, or a different liquid (lava next to water shows
                         // until it hardens).
-                        show = (f != 5) && (nbType == AIR || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
+                        show = liquidFaceVisible(bt, nbType, f);
                     } else {
                         bool covered = nbType == LAVA &&
                                        lavaCoversFace(nbType, fd.d, fd.d_sign,

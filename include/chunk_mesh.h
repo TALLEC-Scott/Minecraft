@@ -18,6 +18,14 @@
 // a leaf enclosed by leaves and solid blocks (as v0.11.2 did) left the
 // ground under bushes and the inside of crowns undrawn, so the sky showed
 // through two lined-up cut-outs.
+// A liquid cell's face (FACE_DEFS order; 5 = bottom, never drawn) shows
+// against anything that doesn't hide it: air, plants and other BF_CROSS
+// sprites (a poppy at the edge of a lava flow), or a different liquid
+// (lava next to water until it hardens).
+inline bool liquidFaceVisible(block_type bt, block_type nbType, int f) {
+    return f != 5 && (nbType == AIR || hasFlag(nbType, BF_CROSS) || (hasFlag(nbType, BF_LIQUID) && nbType != bt));
+}
+
 inline bool fancyLeafFaceVisible(block_type bt, block_type nbType) {
     return !(hasFlag(bt, BF_TRANSLUCENT) && hasFlag(nbType, BF_OPAQUE));
 }

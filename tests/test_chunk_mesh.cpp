@@ -210,6 +210,20 @@ TEST(ChunkMesh, WaterSourceBlockEmitsTopAndSides) {
     EXPECT_EQ(opaqueFaceCount(m), 0u);
 }
 
+TEST(ChunkMesh, LiquidSidesShowAgainstPlantsNotWalls) {
+    // A plant doesn't hide a liquid's side (else the edge of a lava flow
+    // beside a poppy is a hole onto the sky); a wall does.
+    for (block_type liquid : {WATER, LAVA}) {
+        MeshInputs in;
+        in.setBlock(8, 8, 8, liquid);
+        in.setBlock(9, 8, 8, POPPY);
+        in.setBlock(7, 8, 8, TALL_GRASS);
+        in.setBlock(8, 8, 9, STONE);
+        MeshData m = in.build();
+        EXPECT_EQ(waterFaceCount(m), 4u) << "top + 3 sides (only the stone hides one), liquid " << int(liquid);
+    }
+}
+
 TEST(ChunkMesh, WaterTopCornerHeightMatchesFlowLevel) {
     // Level 0 (source, not falling) → flowing height 15/16 ≈ 0.9375.
     // Top face Y in world coords is block center (y + 0.5) minus block
