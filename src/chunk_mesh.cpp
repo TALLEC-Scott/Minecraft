@@ -469,7 +469,8 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
         // Each plane: 4 unique verts + 6 forward-winding indices. Plants
         // render in a second draw call with GL_CULL_FACE disabled so both
         // sides of each quad are visible, no reverse-winding dupes needed.
-        auto emitPlane = [&](float p[4][3], uint8_t normalIdx) {
+        // `aoVals`: per-corner AO (snow layer tops); null = full bright.
+        auto emitPlane = [&](float p[4][3], uint8_t normalIdx, const uint8_t* aoVals = nullptr) {
             size_t off = opaqueVerts.size();
             opaqueVerts.resize(off + 4 * BYTES_PER_VERT);
             PackedVertex* dst = reinterpret_cast<PackedVertex*>(&opaqueVerts[off]);
@@ -482,17 +483,21 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                 dst->v = uv[vi][1];
                 dst->normalIdx = normalIdx; // plants: +Y (4), full face-brightness
                 dst->texLayer = (uint8_t)layer;
-                dst->ao = CROSS_QUAD_AO; // full bright, lit from either side
+                // Full bright unless given, lit from either side.
+                dst->ao = aoVals ? static_cast<uint8_t>(aoVals[vi] | AO_TWO_SIDED) : CROSS_QUAD_AO;
                 dst->packedLight = packedLight;
                 dst++;
             }
             unsigned int b = opaqueBase;
-            crossIdx.push_back(b);
-            crossIdx.push_back(b + 1);
-            crossIdx.push_back(b + 2);
-            crossIdx.push_back(b + 2);
-            crossIdx.push_back(b + 3);
-            crossIdx.push_back(b);
+            // Split along the diagonal that keeps AO smooth (as cube faces do).
+            const bool flip = aoVals && aoVals[0] + aoVals[2] < aoVals[1] + aoVals[3];
+            const unsigned int r = flip ? 1u : 0u;
+            crossIdx.push_back(b + r);
+            crossIdx.push_back(b + ((1 + r) & 3));
+            crossIdx.push_back(b + ((2 + r) & 3));
+            crossIdx.push_back(b + ((2 + r) & 3));
+            crossIdx.push_back(b + ((3 + r) & 3));
+            crossIdx.push_back(b + r);
             opaqueBase += 4;
         };
         if (bt == SNOW_LAYER) {
@@ -504,7 +509,15 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                     continue;
                 float quad[4][3];
                 snow_layer::faceCorners(wx, wy, wz, f, quad);
-                emitPlane(quad, static_cast<uint8_t>(f));
+                if (f == 4) {
+                    uint8_t aoVals[4];
+                    snow_layer::topCornerAO(
+                        lx, ly, lz, [&](int i, int j, int k) { return j >= 0 && j < opaqueH && opaq[oIdx(i, j, k)]; },
+                        aoVals);
+                    emitPlane(quad, 4, aoVals);
+                } else {
+                    emitPlane(quad, static_cast<uint8_t>(f));
+                }
             }
             return;
         }

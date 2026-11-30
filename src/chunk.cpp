@@ -1012,7 +1012,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                     float wx = (float)(x + chunkX * CHUNK_SIZE);
                     float wy = (float)y;
                     float wz = (float)z + chunkY * CHUNK_SIZE;
-                    auto emitPlane = [&](float p[4][3], uint8_t normalIdx) {
+                    // `aoVals`: per-corner AO (snow layer tops); null = full bright.
+                    auto emitPlane = [&](float p[4][3], uint8_t normalIdx, const uint8_t* aoVals = nullptr) {
                         size_t off = sm.verts.size();
                         sm.verts.resize(off + 4 * BYTES_PER_VERT);
                         PackedVertex* dst = reinterpret_cast<PackedVertex*>(&sm.verts[off]);
@@ -1025,17 +1026,20 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             dst->v = uv[vi][1];
                             dst->normalIdx = normalIdx;
                             dst->texLayer = (uint8_t)layer;
-                            dst->ao = CROSS_QUAD_AO;
+                            dst->ao = aoVals ? static_cast<uint8_t>(aoVals[vi] | AO_TWO_SIDED) : CROSS_QUAD_AO;
                             dst->packedLight = packedLight;
                             dst++;
                         }
                         unsigned int b = opaqueBase;
-                        sm.crossIdx.push_back(b);
-                        sm.crossIdx.push_back(b + 1);
-                        sm.crossIdx.push_back(b + 2);
-                        sm.crossIdx.push_back(b + 2);
-                        sm.crossIdx.push_back(b + 3);
-                        sm.crossIdx.push_back(b);
+                        // Split along the diagonal that keeps AO smooth.
+                        const bool flip = aoVals && aoVals[0] + aoVals[2] < aoVals[1] + aoVals[3];
+                        const unsigned int r = flip ? 1u : 0u;
+                        sm.crossIdx.push_back(b + r);
+                        sm.crossIdx.push_back(b + ((1 + r) & 3));
+                        sm.crossIdx.push_back(b + ((2 + r) & 3));
+                        sm.crossIdx.push_back(b + ((2 + r) & 3));
+                        sm.crossIdx.push_back(b + ((3 + r) & 3));
+                        sm.crossIdx.push_back(b + r);
                         opaqueBase += 4;
                     };
                     if (bt == SNOW_LAYER) {
@@ -1048,7 +1052,16 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                             float quad[4][3];
                             snow_layer::faceCorners(wx, wy, wz, f, quad);
-                            emitPlane(quad, static_cast<uint8_t>(f));
+                            if (f == 4) {
+                                uint8_t aoVals[4];
+                                snow_layer::topCornerAO(
+                                    x, y, z,
+                                    [&](int i, int j, int k) { return j >= 0 && j < opaqueH && opaq[oIdx(i, j, k)]; },
+                                    aoVals);
+                                emitPlane(quad, 4, aoVals);
+                            } else {
+                                emitPlane(quad, static_cast<uint8_t>(f));
+                            }
                         }
                         continue;
                     }

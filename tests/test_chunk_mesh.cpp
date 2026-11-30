@@ -773,6 +773,24 @@ TEST(ChunkMesh, SnowLayerSidesHideAgainstSnowAndSolidBlocks) {
     EXPECT_EQ(m.crossIdx.size(), (3u + 4u) * 6u);
 }
 
+TEST(ChunkMesh, SnowLayerTopIsShadedAtTheFootOfAWall) {
+    MeshInputs in;
+    in.setBlock(8, 39, 8, STONE);
+    in.setBlock(8, 40, 8, SNOW_LAYER);
+    in.setBlock(9, 40, 8, STONE); // a wall at +X, level with the layer
+    MeshData m = in.build();
+    int darkWallSide = 0, openFarSide = 0;
+    for (unsigned int i : m.crossIdx) {
+        const PackedVertex& v = opaqueVert(m, i);
+        if (v.normalIdx != 4) continue;
+        const int ao = v.ao & 3;
+        if (v.px > 2 * 8) darkWallSide += ao < 3; // +X corners, against the wall
+        else openFarSide += ao == 3;
+    }
+    EXPECT_GT(darkWallSide, 0) << "soft shadow against the wall";
+    EXPECT_GT(openFarSide, 0) << "open ground stays bright";
+}
+
 // --- Fancy leaves: only faces against opaque blocks are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
 
 namespace {

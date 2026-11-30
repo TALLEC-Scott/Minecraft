@@ -40,9 +40,9 @@ constexpr int INNER_CX = -2144 / CHUNK_SIZE, INNER_CZ = 768 / CHUNK_SIZE;
 
 } // namespace
 
-TEST(TundraDef, SnowSurfaceGravelShoreAndIce) {
+TEST(TundraDef, GrassSurfaceGravelShoreAndIce) {
     const BiomeDef& d = biomeDef(BIOME_TUNDRA);
-    EXPECT_EQ(d.surface, SNOW);
+    EXPECT_EQ(d.surface, GRASS) << "grass under a snow layer, as in Minecraft";
     EXPECT_EQ(d.shore, GRAVEL);
     EXPECT_NE(d.decorate, nullptr);
     EXPECT_TRUE(hasFlag(ICE, BF_SOLID | BF_OPAQUE));
@@ -88,9 +88,9 @@ TEST_F(TundraTest, SnowFieldWithSparseSpruce) {
                     const int h = c.heights[x][z];
                     if (h <= sea + 1) continue;
                     cols++;
-                    if (c.at(x, h, z) == SNOW) snow++;
+                    if (c.at(x, h, z) == GRASS || c.at(x, h, z) == SNOW) snow++; // grass under snow, or a snow cap
                     if (c.at(x, h + 1, z) == SPRUCE_LOG) trunks++;
-                    // Nothing but trees, rocks, ice and snow cover ever stands on tundra snow.
+                    // Nothing but trees, rocks, ice and snow cover ever stands on tundra ground.
                     const block_type above = c.at(x, h + 1, z);
                     EXPECT_TRUE(above == AIR || above == SPRUCE_LOG || above == SPRUCE_LEAVES || above == ICE ||
                                 above == STONE || above == COBBLESTONE || above == SNOW || above == SNOW_LAYER)

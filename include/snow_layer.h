@@ -13,6 +13,7 @@
 // texture to match (texture layer block_layers::SNOW_LAYER_LAYER).
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 
 #include "cube.h"
@@ -68,6 +69,21 @@ inline bool rayHitsSlab(const float origin[3], const float dir[3], const int cel
         if (t0 > t1) return false;
     }
     return true;
+}
+
+// Ambient occlusion (0 darkest .. 3 open) of the slab top's corners, in
+// faceCorners(+Y) order, from the blocks beside the layer at its own height:
+// what the top face of the block under it would get, so a snowfield keeps
+// the soft shadows at the foot of steps and walls. `occluder(x, y, z)` is
+// the meshers' AO opacity (isAOOccluder) at chunk-local coordinates.
+template <typename Occluder> void topCornerAO(int x, int y, int z, Occluder occluder, uint8_t out[4]) {
+    static constexpr int SIGN[4][2] = {{-1, -1}, {-1, 1}, {1, 1}, {1, -1}};
+    for (int i = 0; i < 4; ++i) {
+        const int sx = SIGN[i][0], sz = SIGN[i][1];
+        const int s1 = occluder(x + sx, y, z) ? 1 : 0, s2 = occluder(x, y, z + sz) ? 1 : 0;
+        const int cr = occluder(x + sx, y, z + sz) ? 1 : 0;
+        out[i] = static_cast<uint8_t>((s1 && s2) ? 0 : 3 - (s1 + s2 + cr));
+    }
 }
 
 // Corners of face `f` (above) of the block-sized box around the block
