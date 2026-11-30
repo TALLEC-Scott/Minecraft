@@ -71,6 +71,7 @@ more than three times longer.
 | <img src="../../assets/Textures/double_tall_grass_top.png" width="16"> | Double Tall Grass | 52 | 0 | any | instant | instant | instant | nothing | plant |
 | <img src="../../assets/Textures/large_fern_top.png" width="16"> | Large Fern | 53 | 0 | any | instant | instant | instant | nothing | plant |
 | <img src="../../assets/Textures/large_fern_top.png" width="16"> | Large Fern | 54 | 0 | any | instant | instant | instant | nothing | plant |
+| <img src="../../assets/Textures/snow.png" width="16"> | Snow Layer | 55 | 0.1 | shovel | 0.15 s | 0.1 s | instant | nothing | plant |
 
 ## Tools and weapons
 
