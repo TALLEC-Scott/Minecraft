@@ -576,6 +576,12 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
     // Snapshot mesher options once — Settings may flip them mid-build.
     const bool useGreedy = g_greedyMeshing.load();
     const bool useFancyLeaves = g_fancyLeaves.load();
+    // Block at chunk-local coordinates, through the cardinal neighbours;
+    // a missing neighbour reads as solid, like the face test below.
+    auto typeAt = [&](int i, int j, int k) -> block_type {
+        Cube* b = getBlockCross(this, i, j, k, nx_neg, nx_pos, nz_neg, nz_pos);
+        return b ? b->getType() : STONE;
+    };
 
     // Greedy merge key for a visible face. AO and light are sampled only at
     // the four corners of a merged quad, so merging on block type alone
@@ -710,7 +716,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                             show = (nbType == AIR) || hasFlag(nbType, BF_CROSS) ||
                                    (hasFlag(nbType, BF_LIQUID) && !lavaCoversFace(nbType, fd.d, fd.d_sign, above)) ||
-                                   (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)));
+                                   (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
+                                    fancyLeafFaceVisible(bt, nbType, nc, f ^ 1, typeAt));
                         }
                         int val = show ? (int)bt : -1;
                         mask[u][v] = val;

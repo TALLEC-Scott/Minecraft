@@ -690,6 +690,10 @@ int main(int argc, char* argv[]) {
     bool benchMobs = false; // --bench-mobs: spawn pigs along the measured path
     unsigned int worldSeed = 0;
     int benchMeasureFrames = 600; // --bench-frames N: longer samples at high fps
+    // --bench-at X,Z[,Y]: start the benchmark camera there (default 15,15 at
+    // y 90) to measure a given biome; the measured sprint still heads +X.
+    bool benchAtSet = false;
+    glm::vec3 benchAt(15.0f, 90.0f, 15.0f);
     // Benchmarks pin the mesher options instead of reading settings.txt, so
     // runs are reproducible; defaults match a fresh install.
     bool benchGreedy = GameSettings{}.greedyMeshing;
@@ -742,6 +746,17 @@ int main(int argc, char* argv[]) {
                 std::cerr << arg << ": bad or missing value (see screenshot_options.h)\n";
                 return 1;
             }
+            ++i;
+        } else if (arg == "--bench-at") {
+            float bx = 0, bz = 0, by = 90.0f;
+            char tail = 0;
+            const int n = i + 1 < argc ? std::sscanf(argv[i + 1], "%f,%f,%f%c", &bx, &bz, &by, &tail) : 0;
+            if (n != 2 && n != 3) {
+                std::cerr << "--bench-at: expected X,Z or X,Z,Y (blocks)\n";
+                return 1;
+            }
+            benchAt = glm::vec3(bx, by, bz);
+            benchAtSet = true;
             ++i;
         } else if (arg == "--fancy-leaves") {
             if (!intArg(i, 0, 1, v)) return 1;
@@ -1156,6 +1171,7 @@ int main(int argc, char* argv[]) {
             g_greedyMeshing = benchGreedy;
             g_fancyLeaves = benchFancyLeaves;
             switchToWorld("_benchmark", benchSeed, "_benchmark");
+            if (benchAtSet) player.respawn(benchAt);
             // Keep runs comparable: no natural spawning (--bench-mobs adds a
             // fixed set instead).
             w->mobManager->setSpawningEnabled(false);
@@ -1164,6 +1180,9 @@ int main(int argc, char* argv[]) {
                           " caveCulling=" + (gameSettings.caveCulling ? "1" : "0") +
                           " renderDistance=" + std::to_string(gameSettings.renderDistance) +
                           " benchMobs=" + (benchMobs ? "1" : "0");
+            if (benchAtSet)
+                benchConfig += " at=" + std::to_string((int)benchAt.x) + "," + std::to_string((int)benchAt.z) + "," +
+                               std::to_string((int)benchAt.y);
         }
         if (shot.enabled()) {
             // Throwaway Creative world from the seed (--seed), like the
