@@ -18,25 +18,38 @@
 //   (CPU copies of whole meshes) grow without bound until wasm memory ran
 //   out and the mesh workers died.
 // - Past HARD_BACKLOG_BYTES there is no limit at all (memory comes first).
+// - It only throttles while `throttle` is set: ChunkManager sets it once the
+//   initial load is done and the camera is moving. Loading a world (or
+//   standing still) uploads everything as soon as it is built, as before.
 //
 // Pure accounting (unit-tested); the GL side is in chunk.cpp.
 
 #include <algorithm>
 
+// Web bench A/B switch (`uploads=legacy`, or the MC_LEGACY_MESH_UPLOADS build
+// option): upload chunk meshes as before the budget work — no budget, 32-bit
+// indices, a fresh glBufferData per upload.
+#ifdef MC_LEGACY_MESH_UPLOADS
+inline bool g_legacyMeshUploads = true;
+#else
+inline bool g_legacyMeshUploads = false;
+#endif
+
 struct MeshUploadBudget {
     static constexpr int DRAIN_FRAMES = 20;
-    static constexpr long long HARD_BACKLOG_BYTES = 64LL * 1024 * 1024;
+    static constexpr long long HARD_BACKLOG_BYTES = 16LL * 1024 * 1024;
     static constexpr long long UNLIMITED = 1LL << 50;
 
     long long base;          // bytes per frame with no backlog
     long long bytes;         // left this frame
     long long flushUsed = 0; // spent by the out-of-view flush since the last refill
     long long backlog = 0;   // bytes of built meshes waiting for upload
+    bool throttle = false;   // smoothing on (playing, moving, initial load done)
 
     explicit MeshUploadBudget(long long baseBytes) : base(baseBytes), bytes(baseBytes) {}
 
     long long frameBudget() const {
-        if (backlog > HARD_BACKLOG_BYTES) return UNLIMITED;
+        if (!throttle || backlog > HARD_BACKLOG_BYTES) return UNLIMITED;
         return std::max(base, backlog / DRAIN_FRAMES);
     }
     // Start of a frame's render: this frame's budget minus what the flush
@@ -46,6 +59,13 @@ struct MeshUploadBudget {
         flushUsed = 0;
     }
     bool allows() const { return bytes > 0; }
+    // Switch smoothing on or off for this frame; off lifts the limit at once
+    // (so ChunkManager's flush, which runs before the render refill, isn't
+    // held back by a budget left over from a throttled frame).
+    void setThrottle(bool on) {
+        throttle = on;
+        if (!on) bytes = UNLIMITED;
+    }
     void spend(long long b) { bytes -= b; }
     void spendFlush(long long b) {
         bytes -= b;

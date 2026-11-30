@@ -22,6 +22,9 @@
 //                 adds a little JS overhead per call; default on)
 //   mute=1        mute music + sounds
 //   settle=S      give up waiting for streaming after S seconds (default 60)
+//   uploads=legacy|smooth   chunk mesh uploads as before the upload budget
+//                 (no budget, 32-bit indices, glBufferData per upload) or
+//                 smoothed (upload_budget.h); default per build
 //
 // The world is a throwaway Creative world (saves/_webbench, never synced
 // to IndexedDB), mobs don't spawn, time is pinned to noon at the start.
@@ -50,6 +53,7 @@ struct Options {
     bool glCount = true;
     bool mute = false;
     double settleTimeout = 60.0;
+    int legacyUploads = -1; // uploads=legacy|smooth; -1 = build default
 };
 
 // Parse "?a=1&b=2" (leading '?' optional). Unknown keys are ignored;

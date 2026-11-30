@@ -152,12 +152,13 @@ struct MeshData {
 // Indices are < vertex count, so 16-bit works up to 65536 vertices.
 constexpr size_t MAX_VERTS_16BIT_INDEX = 65536;
 
-inline void packIndices16(MeshData& m) {
+// allow16 = false keeps 32-bit indices (only fills the counts).
+inline void packIndices16(MeshData& m, bool allow16 = true) {
     if (m.packed) return;
     m.opaqueCount = static_cast<uint32_t>(m.opaqueIdx.size());
     m.crossCount = static_cast<uint32_t>(m.crossIdx.size());
     m.waterCount = static_cast<uint32_t>(m.waterIdx.size());
-    m.solid16 = m.verts.size() / sizeof(PackedVertex) <= MAX_VERTS_16BIT_INDEX;
+    m.solid16 = allow16 && m.verts.size() / sizeof(PackedVertex) <= MAX_VERTS_16BIT_INDEX;
     if (m.solid16) {
         m.solidIdx16.resize(m.opaqueIdx.size() + m.crossIdx.size());
         std::transform(m.opaqueIdx.begin(), m.opaqueIdx.end(), m.solidIdx16.begin(),
@@ -168,7 +169,7 @@ inline void packIndices16(MeshData& m) {
         m.opaqueIdx = {};
         m.crossIdx = {};
     }
-    m.water16 = m.waterVerts.size() / sizeof(WaterVertex) <= MAX_VERTS_16BIT_INDEX;
+    m.water16 = allow16 && m.waterVerts.size() / sizeof(WaterVertex) <= MAX_VERTS_16BIT_INDEX;
     if (m.water16) {
         m.waterIdx16.resize(m.waterIdx.size());
         std::transform(m.waterIdx.begin(), m.waterIdx.end(), m.waterIdx16.begin(),

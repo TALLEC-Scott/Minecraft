@@ -1179,9 +1179,10 @@ void writeBuffer(GLenum target, GLsizeiptr& cap, std::initializer_list<BufferPar
     size_t total = 0;
     for (const BufferPart& p : parts) total += p.bytes;
     auto need = static_cast<GLsizeiptr>(total);
-    if (need > cap || (cap > 65536 && need < cap / 4)) {
+    if (g_legacyMeshUploads || need > cap || (cap > 65536 && need < cap / 4)) {
         GLsizeiptr grown = need + need / 4;
         grown = (grown + 4095) & ~static_cast<GLsizeiptr>(4095);
+        if (g_legacyMeshUploads) grown = need; // exact size every time, as before
         glBufferData(target, grown, nullptr, GL_DYNAMIC_DRAW);
         cap = grown;
     }
@@ -1196,7 +1197,7 @@ void writeBuffer(GLenum target, GLsizeiptr& cap, std::initializer_list<BufferPar
 void Chunk::uploadMesh() {
     if (!pendingMesh.ready) return;
     AccumZone benchZone(g_frame.meshUploadMs);
-    packIndices16(pendingMesh); // no-op when the worker already did it
+    packIndices16(pendingMesh, !g_legacyMeshUploads); // no-op when the worker already did it
     const MeshData& m = pendingMesh;
     const size_t bytes = m.uploadBytes();
     g_frame.meshUploads++;

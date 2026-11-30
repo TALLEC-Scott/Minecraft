@@ -825,6 +825,9 @@ static std::string webbenchPageInfo() {
 static void webbenchPublish(const std::string& line) {
     wb_publish_js(line.c_str());
 }
+static int webbenchHeapMB() {
+    return wb_heap_mb_js();
+}
 #else
 static void webbenchInstallJs(bool) {}
 static void webbenchJsBeginFrame(bool) {}
@@ -839,6 +842,9 @@ static std::string webbenchPageInfo() {
     return "platform=desktop canvas=" + std::to_string(windowWidth) + "x" + std::to_string(windowHeight);
 }
 static void webbenchPublish(const std::string&) {}
+static int webbenchHeapMB() {
+    return static_cast<int>(sampleProcessRss() >> 20);
+}
 #endif
 
 // --- Web bench harness: run control (staging, settle, measure, report) ---
@@ -927,6 +933,27 @@ struct WebBenchRun {
         player.setYawPitch(opt.yaw, opt.pitch);
     }
 
+    double lastMemLog = 0;
+    std::string settleMemory;
+
+    // Streaming queues and memory: what the heap is made of right now.
+    static std::string memoryLine() {
+        ChunkManager& cm = *w->chunkManager;
+        ChunkManager::StreamStats q = cm.streamStats();
+        Chunk::MemBreakdown mb = cm.totalChunkBreakdown();
+        auto mbStr = [](size_t b) { return std::to_string(static_cast<int>(b >> 20)); };
+        return "chunks=" + std::to_string(cm.chunks.size()) + " pendingGen=" + std::to_string(q.pendingGen) +
+               " genResults=" + std::to_string(q.genResults) + " meshRequests=" + std::to_string(q.meshRequests) +
+               " meshResults=" + std::to_string(q.meshResults) + " pendingMeshes=" + std::to_string(q.pendingMeshes) +
+               " inFlight=" + std::to_string(q.inFlight) +
+               " backlogMB=" + mbStr(static_cast<size_t>(std::max(0LL, g_uploadBudget.backlog))) +
+               " throttle=" + (g_uploadBudget.throttle ? "1" : "0") + " loadDone=" + (cm.initialLoadDone() ? "1" : "0") +
+               " sectionsMB=" + mbStr(mb.sections) + " skyLightMB=" + mbStr(mb.skyLight) +
+               " waterMB=" + mbStr(mb.waterLevels) + " meshCacheMB=" + mbStr(mb.meshCache) +
+               " pendingMeshMB=" + mbStr(mb.pendingMesh) + " heapMB=" + std::to_string(webbenchHeapMB()) +
+               " legacyUploads=" + (g_legacyMeshUploads ? "1" : "0");
+    }
+
     std::string config(int rd) const {
         char buf[512];
         std::snprintf(buf, sizeof buf,
@@ -959,6 +986,11 @@ struct WebBenchRun {
             }
         }
         if (phase == Phase::Settle) {
+            if (now - lastMemLog >= 2.0) {
+                lastMemLog = now;
+                std::cout << "[webbench] loading t=" << static_cast<int>((now - stageStart) * 1000.0) << "ms "
+                          << memoryLine() << std::endl;
+            }
             pinCamera(now);
             // Off-screen dirty chunks are only rebuilt when they come into
             // view; queue them so streamingIdle() can settle (as --benchmark).
@@ -971,6 +1003,8 @@ struct WebBenchRun {
                 std::cout << "[webbench] settled after " << settledAfter << " s (load " << loadSeconds << " s), "
                           << w->chunkManager->chunks.size() << " chunks" << (timedOut ? " (timed out)" : "")
                           << "; measuring " << opt.benchSeconds << " s" << std::endl;
+                settleMemory = memoryLine();
+                std::cout << "[webbench] at settle " << settleMemory << std::endl;
                 phase = Phase::Measure;
                 measureStart = now;
                 rec.clear();
@@ -983,7 +1017,8 @@ struct WebBenchRun {
         webbenchJsEndFrame();
         rec.gpuMs = webbenchJsGpuSamples();
         std::string line = rec.summary(opt.label, now - measureStart, (int)w->chunkManager->chunks.size(),
-                                       config(w->chunkManager->getRenderDistance()));
+                                       config(w->chunkManager->getRenderDistance()) + " settle.{" + settleMemory +
+                                           "} end.{" + memoryLine() + "}");
         std::cout << line << std::endl;
         webbenchPublish(line);
         phase = Phase::Done;
@@ -1525,6 +1560,7 @@ int main(int argc, char* argv[]) {
                 if (o.fancyLeaves >= 0) gameSettings.fancyLeaves = o.fancyLeaves != 0;
                 if (o.greedy >= 0) gameSettings.greedyMeshing = o.greedy != 0;
                 if (o.caveCulling >= 0) gameSettings.caveCulling = o.caveCulling != 0;
+                if (o.legacyUploads >= 0) g_legacyMeshUploads = o.legacyUploads != 0;
                 applySettings();
                 switchToWorld("_webbench", o.seed, "_webbench", GameMode::Creative);
                 w->mobManager->setSpawningEnabled(false);

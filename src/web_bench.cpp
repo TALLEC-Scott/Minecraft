@@ -127,6 +127,9 @@ bool parseQuery(const std::string& query, Options& out, std::string& error) {
         } else if (key == "mute") {
             if (!toFlag(val, flag)) return bad();
             out.mute = flag != 0;
+        } else if (key == "uploads") {
+            if (val != "legacy" && val != "smooth") return bad();
+            out.legacyUploads = val == "legacy" ? 1 : 0;
         } else if (key == "settle") {
             if (!toDouble(val, d) || d < 0 || d > 3600) return bad();
             out.settleTimeout = d;

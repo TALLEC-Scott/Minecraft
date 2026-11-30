@@ -82,6 +82,8 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
         }
     }
 
+    updateUploadThrottle(cameraPosition);
+
     // Flush pendingMesh for chunks that haven't been rendered in a while.
     // Without this, async mesh builds for invisible chunks leak the full
     // combined mesh data (hundreds of MB across the world).
@@ -149,6 +151,35 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
         g_frame.processRssBytes = rss;
         lastMemSample = now;
     }
+}
+
+void ChunkManager::updateUploadThrottle(glm::vec3 cameraPosition) {
+    // Loading a world or standing still uploads everything as soon as it's
+    // built (fastest load, no visible holes); smoothing is for flying
+    // through a loaded world, where upload bursts show up as stutter.
+    constexpr int STILL_FRAMES = 30; // moving = moved within the last 30 frames
+    framesSinceMove = glm::distance(cameraPosition, lastCameraPos) > 1e-3f ? 0 : framesSinceMove + 1;
+    lastCameraPos = cameraPosition;
+    if (!loadDone && currentMin.x != INT_MIN && pendingChunks.empty()) loadDone = true;
+    g_uploadBudget.setThrottle(!g_legacyMeshUploads && loadDone && framesSinceMove < STILL_FRAMES);
+}
+
+ChunkManager::StreamStats ChunkManager::streamStats() {
+    StreamStats s;
+    s.pendingGen = pendingChunks.size();
+    s.pendingMeshes = chunksWithPendingMesh.size();
+    {
+        std::lock_guard<std::mutex> lock(requestMutex);
+        s.meshRequests = meshRequestQueue.size();
+    }
+    {
+        std::lock_guard<std::mutex> lock(resultMutex);
+        s.genResults = resultQueue.size();
+        s.meshResults = meshResultQueue.size();
+    }
+    for (const auto& [pos, chunk] : chunks)
+        if (chunk.meshBuildInFlight) s.inFlight++;
+    return s;
 }
 
 void ChunkManager::loadChunks(glm::ivec2 minChunk, glm::ivec2 maxChunk) {
@@ -258,7 +289,7 @@ void ChunkManager::workerLoop() {
                 Chunk::MeshData mesh =
                     buildMeshFromData(meshReq.blocks.get(), meshReq.skyLight.get(), meshReq.waterLevels.get(),
                                       meshReq.maxSolidY, meshReq.chunkX, meshReq.chunkZ, meshReq.borders);
-                packIndices16(mesh); // 16-bit indices off the main thread
+                packIndices16(mesh, !g_legacyMeshUploads); // 16-bit indices off the main thread
                 std::lock_guard<std::mutex> lock(resultMutex);
                 meshResultQueue.push({meshReq.pos, std::move(mesh)});
             }
