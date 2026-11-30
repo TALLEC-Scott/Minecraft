@@ -71,6 +71,7 @@
 #include "held_item_pose.h"
 #include "held_light.h"
 #include "snow_layer.h"
+#include "voice_chat.h"
 #include "torch.h"
 #include "torch_model.h"
 #include "day_cycle.h"
@@ -138,6 +139,8 @@ World* w = nullptr;
 
 // Short HUD message (debug mob spawner feedback).
 static std::string g_toastText;
+// Sending the microphone this frame (proximity voice, voice_chat.h).
+static bool g_voiceTransmitting = false;
 static double g_toastTime = -100.0;
 #ifndef __EMSCRIPTEN__
 static void showToast(const std::string& text) {
@@ -1259,6 +1262,20 @@ int main(int argc, char* argv[]) {
                              out.emplace_back(target == daycycle::NOON ? "Time set to midday."
                                                                        : "Time set to midnight.");
                          });
+        chatCommands.add("voice", "<ptt|open|off>", "Multiplayer voice: push to talk (hold V), open mic, or off",
+                         [](const ChatCommands::Args& args, ChatCommands::Reply& out) {
+                             static const char* const NAMES[] = {"push to talk (hold V)", "open mic", "off"};
+                             const std::string a = args.empty() ? "" : args[0];
+                             int mode = a == "ptt" ? 0 : a == "open" ? 1 : a == "off" ? 2 : -1;
+                             if (mode < 0) {
+                                 out.emplace_back(std::string("Voice: ") + NAMES[gameSettings.voiceMode] +
+                                                  ". Usage: /voice <ptt|open|off>");
+                                 return;
+                             }
+                             gameSettings.voiceMode = mode;
+                             gameSettings.save(SETTINGS_PATH);
+                             out.emplace_back(std::string("Voice: ") + NAMES[mode] + ".");
+                         });
         chatCommands.add("cowrain", "[on|off]", "Toggle raining creeper cows that explode on impact",
                          [](const ChatCommands::Args& args, ChatCommands::Reply& out) {
                              if (!w || !w->mobManager) {
@@ -2375,6 +2392,20 @@ int main(int argc, char* argv[]) {
                 double netNow = glfwGetTime();
                 netSession.poll(netNow);
                 netSession.tickBroadcast(player, netNow);
+                // Proximity voice (voice_chat.h): hold V or open mic; never
+                // while typing or paused. Heard from the camera.
+                const bool typing = (g_chat && g_chat->isOpen()) || inventory.isOpen();
+                g_voiceTransmitting =
+                    netSession.connected() &&
+                    voice::transmitting(static_cast<voice::Mode>(gameSettings.voiceMode),
+                                        glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS, typing,
+                                        currentState == GameState::Playing);
+                netSession.voiceSetTransmit(g_voiceTransmitting);
+                const glm::vec3 front = player.getCamera().getFront();
+                const glm::vec3 right = glm::normalize(glm::cross(front, glm::vec3(0.0f, 1.0f, 0.0f)));
+                netSession.voiceUpdate(player.getCamera().getPosition(), front, glm::cross(right, front), netNow);
+            } else {
+                netSession.voiceSetTransmit(false);
             }
             if (currentState == GameState::Playing) {
                 // Mobs read the player + time of day during this update.
@@ -3142,6 +3173,27 @@ int main(int argc, char* argv[]) {
                     std::string pos =
                         "Position: " + std::to_string(b.x) + ", " + std::to_string(b.y) + ", " + std::to_string(b.z);
                     uiRenderer.drawTextShadow(pos, 8.0f, 8.0f, 2.0f);
+                }
+                // Voice chat status, top right (voice_chat.h).
+                if (netSession.connected()) {
+                    std::string voiceText;
+                    glm::vec4 voiceColor(1.0f);
+                    const NetSession::MicState mic = netSession.micState();
+                    if (g_voiceTransmitting && mic == NetSession::MicState::Asking) {
+                        voiceText = "Allow the microphone to talk";
+                    } else if (g_voiceTransmitting && mic == NetSession::MicState::Blocked) {
+                        voiceText = "Microphone blocked";
+                        voiceColor = glm::vec4(1.0f, 0.45f, 0.45f, 1.0f);
+                    } else if (g_voiceTransmitting && mic == NetSession::MicState::Live) {
+                        voiceText = "Talking";
+                        voiceColor = glm::vec4(0.45f, 1.0f, 0.45f, 1.0f);
+                    } else if (netSession.voiceRemoteSpeaking()) {
+                        voiceText = "Other player speaking";
+                        voiceColor = glm::vec4(1.0f, 1.0f, 0.55f, 1.0f);
+                    }
+                    if (!voiceText.empty())
+                        uiRenderer.drawTextShadow(voiceText, windowWidth - uiRenderer.textWidth(voiceText, 2.0f) - 8.0f,
+                                                  8.0f, 2.0f, voiceColor);
                 }
                 // Health: 10 hearts just above the hotbar's left edge
                 // (Survival only; Creative players can't be hurt).

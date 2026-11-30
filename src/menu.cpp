@@ -231,8 +231,8 @@ GameState Menu::drawSettings(UIRenderer& ui, int windowW, int windowH, GLFWwindo
 
     float ctrlW = 400.0f, ctrlH = 40.0f;
     float ctrlX = cx - ctrlW / 2.0f;
-    float startY = cy * 0.25f;
-    float gap = 52.0f;
+    float startY = cy * 0.2f;
+    float gap = 48.0f;
 
     float rd = (float)settings.renderDistance;
     widgets.slider(ui, "Render Distance", 0, ctrlX, startY, ctrlW, ctrlH, rd, 4.0f, 32.0f, " chunks");
@@ -251,10 +251,17 @@ GameState Menu::drawSettings(UIRenderer& ui, int windowW, int windowH, GLFWwindo
         if (widgets.button(ui, label, ctrlX, startY + gap * 8, ctrlW, ctrlH))
             settings.resolutionIndex = (settings.resolutionIndex + 1) % NUM_RESOLUTION_PRESETS;
     }
+    // Multiplayer voice (voice_chat.h), cycled like the resolution.
+    {
+        static const char* const VOICE_LABELS[] = {"Voice: Push to talk (V)", "Voice: Open mic", "Voice: Off"};
+        if (widgets.button(ui, VOICE_LABELS[std::clamp(settings.voiceMode, 0, 2)], ctrlX, startY + gap * 9, ctrlW,
+                           ctrlH))
+            settings.voiceMode = (settings.voiceMode + 1) % 3;
+    }
 
     float btnW = 400.0f, btnH = 44.0f;
     float btnX = cx - btnW / 2.0f;
-    if (widgets.button(ui, "Done", btnX, startY + gap * 9.5f, btnW, btnH)) next = settingsReturnState;
+    if (widgets.button(ui, "Done", btnX, startY + gap * 10.25f, btnW, btnH)) next = settingsReturnState;
     if (widgets.escPressed(window)) next = settingsReturnState;
 
     widgets.endFrame(ui);

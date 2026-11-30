@@ -8,6 +8,7 @@
 #include "item.h"
 #include "net/net_protocol.h"
 #include "player.h"
+#include "voice_chat.h"
 #include "world.h"
 
 #ifdef __EMSCRIPTEN__
@@ -44,6 +45,154 @@ EM_JS(void, netjs_init_globals, (), {
     Module._netInbox = [];
 });
 
+// Proximity voice (voice_chat.h). Every peer connection carries one audio
+// transceiver set up before the offer / answer, so the microphone can be
+// plugged in later with replaceTrack and no renegotiation. The peer's voice
+// plays through a PannerNode (direction) and a GainNode (distance, set from
+// C++ each frame); a muted <audio> element also holds the stream, which
+// Chrome needs before Web Audio gets a remote WebRTC stream's samples.
+EM_JS(void, netjs_voice_install, (), {
+    if (Module._voice) return;
+    var v = {ctx : null, mic : null, asking : false, blocked : false, transmit : false,
+             src : null, panner : null, gain : null, analyser : null, el : null, buf : null};
+    Module._voice = v;
+    v.ensureCtx = function() {
+        if (!v.ctx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            v.ctx = new AC();
+        }
+        if (v.ctx.state === "suspended") v.ctx.resume();
+        return v.ctx;
+    };
+    v.attachMic = function(rec) {
+        if (!v.mic || !rec || !rec.voiceTx) return;
+        try { rec.voiceTx.sender.replaceTrack(v.mic); } catch (e) { console.warn("voice: replaceTrack", e); }
+    };
+    v.onPeer = function(pc, rec, isHost) {
+        rec.voiceTx = null;
+        if (isHost) {
+            try { rec.voiceTx = pc.addTransceiver("audio", {direction : "sendrecv"}); } catch (e) { console.warn("voice", e); }
+            v.attachMic(rec);
+        }
+        pc.ontrack = function(ev) {
+            if (!ev.track || ev.track.kind !== "audio") return;
+            v.play(ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]));
+        };
+    };
+    v.onAnswer = function(pc, rec) {
+        pc.getTransceivers().forEach(function(t) {
+            if (t.receiver && t.receiver.track && t.receiver.track.kind === "audio") {
+                t.direction = "sendrecv";
+                rec.voiceTx = t;
+            }
+        });
+        v.attachMic(rec);
+    };
+    v.play = function(stream) {
+        var ctx = v.ensureCtx();
+        if (!ctx) return;
+        if (!v.el) { v.el = new Audio(); v.el.muted = true; }
+        v.el.srcObject = stream;
+        v.el.play().catch(function() {});
+        if (v.src) { try { v.src.disconnect(); } catch (e) {} }
+        if (!v.panner) {
+            v.panner = ctx.createPanner();
+            v.panner.panningModel = "HRTF";
+            v.panner.distanceModel = "linear";
+            v.panner.rolloffFactor = 0; /* distance fade is the gain node's */
+            v.gain = ctx.createGain();
+            v.gain.gain.value = 0;
+            v.analyser = ctx.createAnalyser();
+            v.analyser.fftSize = 512;
+            v.buf = new Float32Array(v.analyser.fftSize);
+            v.panner.connect(v.gain);
+            v.gain.connect(ctx.destination);
+        }
+        v.src = ctx.createMediaStreamSource(stream);
+        v.src.connect(v.analyser);
+        v.src.connect(v.panner);
+    };
+    v.requestMic = function() {
+        if (v.mic || v.asking || v.blocked) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { v.blocked = true; return; }
+        v.asking = true;
+        navigator.mediaDevices
+            .getUserMedia({audio : {echoCancellation : true, noiseSuppression : true, autoGainControl : true}, video : false})
+            .then(function(stream) {
+                v.asking = false;
+                v.mic = stream.getAudioTracks()[0];
+                v.mic.enabled = v.transmit;
+                var s = Module._netState;
+                if (s) s.peers.forEach(function(rec) { if (rec) v.attachMic(rec); });
+            })
+            .catch(function(e) {
+                v.asking = false;
+                v.blocked = true;
+                console.warn("voice: microphone unavailable", e);
+            });
+    };
+});
+
+EM_JS(void, netjs_voice_set_transmit, (int on), {
+    var v = Module._voice;
+    if (!v) return;
+    v.transmit = !!on;
+    if (on) {
+        v.ensureCtx(); /* inside the key press's user activation */
+        v.requestMic();
+    }
+    if (v.mic) v.mic.enabled = v.transmit;
+});
+
+EM_JS(void, netjs_voice_update, (float lx, float ly, float lz, float fx, float fy, float fz, float ux, float uy,
+                                 float uz, float rx, float ry, float rz, float gain), {
+    var v = Module._voice;
+    if (!v || !v.ctx || !v.panner) return;
+    if (v.ctx.state === "suspended") v.ctx.resume(); /* succeeds after any key press / click */
+    var L = v.ctx.listener, t = v.ctx.currentTime, P = v.panner;
+    if (L.positionX) {
+        L.positionX.setValueAtTime(lx, t); L.positionY.setValueAtTime(ly, t); L.positionZ.setValueAtTime(lz, t);
+        L.forwardX.setValueAtTime(fx, t); L.forwardY.setValueAtTime(fy, t); L.forwardZ.setValueAtTime(fz, t);
+        L.upX.setValueAtTime(ux, t); L.upY.setValueAtTime(uy, t); L.upZ.setValueAtTime(uz, t);
+    } else {
+        L.setPosition(lx, ly, lz);
+        L.setOrientation(fx, fy, fz, ux, uy, uz);
+    }
+    if (P.positionX) {
+        P.positionX.setValueAtTime(rx, t); P.positionY.setValueAtTime(ry, t); P.positionZ.setValueAtTime(rz, t);
+    } else {
+        P.setPosition(rx, ry, rz);
+    }
+    v.gain.gain.setTargetAtTime(gain, t, 0.05);
+});
+
+EM_JS(double, netjs_voice_level, (), {
+    var v = Module._voice;
+    if (!v || !v.analyser) return 0;
+    v.analyser.getFloatTimeDomainData(v.buf);
+    var sum = 0;
+    for (var i = 0; i < v.buf.length; i++) sum += v.buf[i] * v.buf[i];
+    return Math.sqrt(sum / v.buf.length);
+});
+
+/* 0 no microphone yet, 1 asking for it, 2 live, 3 blocked / unavailable */
+EM_JS(int, netjs_voice_mic_state, (), {
+    var v = Module._voice;
+    if (!v) return 0;
+    return v.mic ? 2 : v.asking ? 1 : v.blocked ? 3 : 0;
+});
+
+/* Releases the microphone (the browser's recording indicator goes off). */
+EM_JS(void, netjs_voice_stop, (), {
+    var v = Module._voice;
+    if (!v) return;
+    if (v.mic) { try { v.mic.stop(); } catch (e) {} }
+    v.mic = null;
+    v.transmit = false;
+    if (v.gain) v.gain.gain.value = 0;
+});
+
 EM_JS(int, netjs_create_host, (), {
     if (!Module._netState) Module._netState = {peers : [], nextId : 0};
     var s = Module._netState;
@@ -51,6 +200,7 @@ EM_JS(int, netjs_create_host, (), {
     var pc = new RTCPeerConnection({iceServers : [ {urls : "stun:stun.l.google.com:19302"} ]});
     var ch = pc.createDataChannel("game", {ordered : true});
     var rec = {pc : pc, ch : ch, role : "host", offerSdp : "", answerSdp : "", ready : false};
+    if (Module._voice) Module._voice.onPeer(pc, rec, true);
     ch.binaryType = "arraybuffer";
     ch.onopen = function() {
         rec.ready = true;
@@ -83,6 +233,7 @@ EM_JS(int, netjs_create_client, (const char* offerJson), {
     var id = s.nextId++;
     var pc = new RTCPeerConnection({iceServers : [ {urls : "stun:stun.l.google.com:19302"} ]});
     var rec = {pc : pc, ch : null, role : "client", offerSdp : "", answerSdp : "", ready : false};
+    if (Module._voice) Module._voice.onPeer(pc, rec, false);
     pc.ondatachannel = function(ev) {
         var ch = ev.channel;
         ch.binaryType = "arraybuffer";
@@ -116,7 +267,10 @@ EM_JS(int, netjs_create_client, (const char* offerJson), {
         console.error("offer parse", e);
         return id;
     }
-    pc.setRemoteDescription(offer).then(function() { return pc.createAnswer(); }).then(function(answer) {
+    pc.setRemoteDescription(offer).then(function() {
+        if (Module._voice) Module._voice.onAnswer(pc, rec);
+        return pc.createAnswer();
+    }).then(function(answer) {
         return pc.setLocalDescription(answer);
     });
     s.peers[id] = rec;
@@ -220,6 +374,7 @@ EM_JS(int, netjs_signaling_host, (const char* urlPtr), {
     ch.binaryType = "arraybuffer";
     var rec = {pc : pc, ch : ch, role : "host", offerSdp : "", answerSdp : "", ready : false,
                sigCode : "", sigStatus : "connecting"};
+    if (Module._voice) Module._voice.onPeer(pc, rec, true);
     ch.onopen = function() { rec.ready = true; rec.sigStatus = "connected"; };
     ch.onclose = function() { rec.ready = false; };
     ch.onmessage = function(ev) {
@@ -272,6 +427,7 @@ EM_JS(int, netjs_signaling_join, (const char* urlPtr, const char* codePtr), {
     var pc = new RTCPeerConnection({iceServers : [ {urls : "stun:stun.l.google.com:19302"} ]});
     var rec = {pc : pc, ch : null, role : "client", offerSdp : "", answerSdp : "", ready : false,
                sigCode : code, sigStatus : "connecting"};
+    if (Module._voice) Module._voice.onPeer(pc, rec, false);
     pc.ondatachannel = function(ev) {
         var ch = ev.channel;
         ch.binaryType = "arraybuffer";
@@ -302,7 +458,10 @@ EM_JS(int, netjs_signaling_join, (const char* urlPtr, const char* codePtr), {
         } else if (msg.type === "offer") {
             rec.sigStatus = "negotiating";
             pc.setRemoteDescription(msg.sdp)
-              .then(function() { return pc.createAnswer(); })
+              .then(function() {
+                  if (Module._voice) Module._voice.onAnswer(pc, rec);
+                  return pc.createAnswer();
+              })
               .then(function(answer) { return pc.setLocalDescription(answer); });
         } else if (msg.type === "error") {
             rec.sigStatus = "error: " + (msg.error || "unknown");
@@ -399,6 +558,7 @@ RemotePlayer::Pose RemotePlayer::sample(double renderTime) const {
 NetSession::NetSession() {
 #ifdef __EMSCRIPTEN__
     netjs_init_globals();
+    netjs_voice_install();
 #endif
 }
 
@@ -545,6 +705,61 @@ void NetSession::disconnect() {
     jsHandle_ = -1;
     selfPeerId_ = 0;
     remotes_.clear();
+#ifdef __EMSCRIPTEN__
+    netjs_voice_stop();
+#endif
+    voiceTransmit_ = false;
+    voiceGain_ = 0.0f;
+}
+
+void NetSession::voiceSetTransmit(bool on) {
+    if (on == voiceTransmit_) return;
+    voiceTransmit_ = on;
+#ifdef __EMSCRIPTEN__
+    netjs_voice_set_transmit(on ? 1 : 0);
+#endif
+}
+
+void NetSession::voiceUpdate(glm::vec3 listener, glm::vec3 front, glm::vec3 up, double now) {
+    if (!connected() || remotes_.empty()) {
+        voiceGain_ = 0.0f;
+        return;
+    }
+    // Their voice comes from their head, where we draw them.
+    const glm::vec3 mouth = remotes_.front().sample(now - RENDER_DELAY).pos;
+    voiceGain_ = voice::proximityGain(glm::distance(listener, mouth));
+#ifdef __EMSCRIPTEN__
+    netjs_voice_update(listener.x, listener.y, listener.z, front.x, front.y, front.z, up.x, up.y, up.z, mouth.x, mouth.y,
+                       mouth.z, voiceGain_);
+#else
+    (void)front;
+    (void)up;
+#endif
+}
+
+bool NetSession::voiceRemoteSpeaking() const {
+#ifdef __EMSCRIPTEN__
+    return voiceGain_ > 0.0f && netjs_voice_level() > voice::SPEAKING_LEVEL;
+#else
+    return false;
+#endif
+}
+
+NetSession::MicState NetSession::micState() const {
+#ifdef __EMSCRIPTEN__
+    switch (netjs_voice_mic_state()) {
+    case 1:
+        return MicState::Asking;
+    case 2:
+        return MicState::Live;
+    case 3:
+        return MicState::Blocked;
+    default:
+        return MicState::None;
+    }
+#else
+    return MicState::None;
+#endif
 }
 
 void NetSession::sendRaw(const std::vector<uint8_t>& buf) {

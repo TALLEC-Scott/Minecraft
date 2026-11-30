@@ -174,6 +174,18 @@ class NetSession {
 
     const std::vector<RemotePlayer>& remotes() const { return remotes_; }
 
+    // Proximity voice (voice_chat.h). Web only: no-ops on desktop.
+    // `voiceSetTransmit` sends the microphone or not (turning it on the
+    // first time asks the browser for it). `voiceUpdate`, once a frame,
+    // plays the peer's voice from where their player is, heard from
+    // `listener` facing `front` / `up`, fading with distance.
+    // `voiceRemoteSpeaking` is true while they talk within range.
+    enum class MicState { None, Asking, Live, Blocked };
+    void voiceSetTransmit(bool on);
+    void voiceUpdate(glm::vec3 listener, glm::vec3 front, glm::vec3 up, double now);
+    bool voiceRemoteSpeaking() const;
+    MicState micState() const;
+
   private:
     NetRole role_ = NetRole::Off;
     uint32_t selfPeerId_ = 0;
@@ -193,6 +205,8 @@ class NetSession {
     // Unused on desktop builds (kept to keep the struct layout identical
     // across platforms so tests that never touch the session still link).
     int jsHandle_ = -1;
+    bool voiceTransmit_ = false;
+    float voiceGain_ = 0.0f; // the peer's voice volume from the last voiceUpdate
 
     // Dispatch for a decoded inbound message.
     void handleMessage(const uint8_t* data, std::size_t len, double now);

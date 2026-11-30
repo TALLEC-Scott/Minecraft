@@ -333,6 +333,7 @@ else()
         tests/test_audio_assets.cpp
         tests/test_snow_layer.cpp
         tests/test_fire.cpp
+        tests/test_voice_chat.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp

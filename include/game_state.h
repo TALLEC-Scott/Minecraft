@@ -32,6 +32,9 @@ struct GameSettings {
     // would be overwhelmed by Auto (full monitor) on first launch; they
     // can opt in via the Settings cycler.
     int resolutionIndex = 1;
+    // Multiplayer voice (voice_chat.h voice::Mode): 0 push to talk (V),
+    // 1 open mic, 2 off.
+    int voiceMode = 0;
 
     void load(const std::string& path);
     void save(const std::string& path) const;
