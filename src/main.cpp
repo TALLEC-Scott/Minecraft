@@ -139,8 +139,11 @@ World* w = nullptr;
 
 // Short HUD message (debug mob spawner feedback).
 static std::string g_toastText;
-// Sending the microphone this frame (proximity voice, voice_chat.h).
+// Sending the microphone this frame (proximity voice, voice_chat.h); when
+// the push-to-talk key was last down; connected last frame (for the tip).
 static bool g_voiceTransmitting = false;
+static double g_voiceKeyLastDown = -1.0e9;
+static bool g_wasConnected = false;
 static double g_toastTime = -100.0;
 #ifndef __EMSCRIPTEN__
 static void showToast(const std::string& text) {
@@ -2395,11 +2398,16 @@ int main(int argc, char* argv[]) {
                 // Proximity voice (voice_chat.h): hold V or open mic; never
                 // while typing or paused. Heard from the camera.
                 const bool typing = (g_chat && g_chat->isOpen()) || inventory.isOpen();
+                const bool keyDown = glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS && !typing;
+                if (keyDown) g_voiceKeyLastDown = netNow;
                 g_voiceTransmitting =
                     netSession.connected() &&
                     voice::transmitting(static_cast<voice::Mode>(gameSettings.voiceMode),
-                                        glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS, typing,
+                                        voice::pushToTalkHeld(keyDown, netNow, g_voiceKeyLastDown), typing,
                                         currentState == GameState::Playing);
+                // Tell the player voice chat exists as soon as someone joins.
+                if (netSession.connected() && !g_wasConnected && g_chat) g_chat->pushSystemMessage(voice::CONNECTED_TIP);
+                g_wasConnected = netSession.connected();
                 netSession.voiceSetTransmit(g_voiceTransmitting);
                 const glm::vec3 front = player.getCamera().getFront();
                 const glm::vec3 right = glm::normalize(glm::cross(front, glm::vec3(0.0f, 1.0f, 0.0f)));
@@ -3190,6 +3198,10 @@ int main(int argc, char* argv[]) {
                     } else if (netSession.voiceRemoteSpeaking()) {
                         voiceText = "Other player speaking";
                         voiceColor = glm::vec4(1.0f, 1.0f, 0.55f, 1.0f);
+                    } else {
+                        // Quiet reminder of how to talk.
+                        voiceText = voice::idleHint(static_cast<voice::Mode>(gameSettings.voiceMode));
+                        voiceColor = glm::vec4(0.8f, 0.8f, 0.8f, 0.7f);
                     }
                     if (!voiceText.empty())
                         uiRenderer.drawTextShadow(voiceText, windowWidth - uiRenderer.textWidth(voiceText, 2.0f) - 8.0f,

@@ -31,8 +31,29 @@ inline bool transmitting(Mode mode, bool keyHeld, bool typing, bool playing) {
     return keyHeld && !typing;
 }
 
+// Push to talk stays open this long after the key is let go, so the end
+// of the last word isn't cut off.
+inline constexpr double PTT_RELEASE_SECONDS = 0.25;
+inline bool pushToTalkHeld(bool keyDown, double now, double lastKeyDown) {
+    return keyDown || now - lastKeyDown < PTT_RELEASE_SECONDS;
+}
+
 // Peer voice loudness (RMS, 0..1) above which they count as speaking (the
 // HUD shows it).
 inline constexpr float SPEAKING_LEVEL = 0.02f;
+
+// Telling the player voice chat exists: a chat line when the other player
+// connects, and a quiet HUD hint while connected and nobody is talking.
+inline constexpr const char* CONNECTED_TIP = "Voice chat is on: hold V to talk. Change it in Settings or with /voice.";
+inline const char* idleHint(Mode mode) {
+    switch (mode) {
+    case Mode::PushToTalk:
+        return "Hold V to talk";
+    case Mode::OpenMic:
+        return "Mic on";
+    default:
+        return "Voice off";
+    }
+}
 
 } // namespace voice

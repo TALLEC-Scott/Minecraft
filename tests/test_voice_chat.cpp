@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include "voice_chat.h"
 
 TEST(VoiceChat, FullVolumeUpCloseSilentOutOfRange) {
@@ -37,4 +39,18 @@ TEST(VoiceChat, OpenMicAndOff) {
     EXPECT_TRUE(voice::transmitting(Mode::OpenMic, false, true, true)) << "open mic stays on while typing";
     EXPECT_FALSE(voice::transmitting(Mode::OpenMic, false, false, false)) << "but not while paused";
     EXPECT_FALSE(voice::transmitting(Mode::Off, true, false, true));
+}
+
+TEST(VoiceChat, PushToTalkKeepsTheEndOfTheLastWord) {
+    EXPECT_TRUE(voice::pushToTalkHeld(true, 10.0, 10.0));
+    EXPECT_TRUE(voice::pushToTalkHeld(false, 10.1, 10.0)) << "just let go: still open";
+    EXPECT_FALSE(voice::pushToTalkHeld(false, 10.0 + voice::PTT_RELEASE_SECONDS + 0.01, 10.0));
+    EXPECT_FALSE(voice::pushToTalkHeld(false, 5.0, -1.0e9)) << "never pressed";
+}
+
+TEST(VoiceChat, TellsThePlayerHowToTalk) {
+    EXPECT_STREQ(voice::idleHint(voice::Mode::PushToTalk), "Hold V to talk");
+    EXPECT_STREQ(voice::idleHint(voice::Mode::OpenMic), "Mic on");
+    EXPECT_STREQ(voice::idleHint(voice::Mode::Off), "Voice off");
+    EXPECT_NE(std::string(voice::CONNECTED_TIP).find("hold V"), std::string::npos);
 }

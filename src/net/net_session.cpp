@@ -65,6 +65,29 @@ EM_JS(void, netjs_voice_install, (), {
         if (v.ctx.state === "suspended") v.ctx.resume();
         return v.ctx;
     };
+    /* Opus for voice: 64 kbps (browsers default to ~32), mono, in-band FEC
+       for lost packets, no DTX (it clips the starts of words). Applied to
+       our own offer / answer: it tells the other side how to send to us,
+       and both sides do it. */
+    v.tuneSdp = function(desc) {
+        if (!desc || !desc.sdp) return desc;
+        var m = desc.sdp.match(new RegExp("a=rtpmap:([0-9]+) opus/48000", "i")); /* no backslashes: EM_JS + minifier eat them */
+        if (!m) return desc;
+        var pt = m[1], want = {maxaveragebitrate : "64000", useinbandfec : "1", usedtx : "0", stereo : "0"};
+        var re = new RegExp("a=fmtp:" + pt + " ([^\r\n]*)");
+        var sdp = desc.sdp;
+        if (re.test(sdp)) {
+            sdp = sdp.replace(re, function(all, params) {
+                var kv = {};
+                params.split(";").forEach(function(p) { var i = p.indexOf("="); if (i > 0) kv[p.slice(0, i).trim()] = p.slice(i + 1).trim(); });
+                for (var k in want) kv[k] = want[k];
+                return "a=fmtp:" + pt + " " + Object.keys(kv).map(function(k) { return k + "=" + kv[k]; }).join(";");
+            });
+        } else {
+            sdp = sdp.replace(m[0], m[0] + "\r\na=fmtp:" + pt + " " + Object.keys(want).map(function(k) { return k + "=" + want[k]; }).join(";"));
+        }
+        return {type : desc.type, sdp : sdp};
+    };
     v.attachMic = function(rec) {
         if (!v.mic || !rec || !rec.voiceTx) return;
         try { rec.voiceTx.sender.replaceTrack(v.mic); } catch (e) { console.warn("voice: replaceTrack", e); }
@@ -98,7 +121,7 @@ EM_JS(void, netjs_voice_install, (), {
         if (v.src) { try { v.src.disconnect(); } catch (e) {} }
         if (!v.panner) {
             v.panner = ctx.createPanner();
-            v.panner.panningModel = "HRTF";
+            v.panner.panningModel = "equalpower"; /* HRTF colours voices (muffled / hollow) */
             v.panner.distanceModel = "linear";
             v.panner.rolloffFactor = 0; /* distance fade is the gain node's */
             v.gain = ctx.createGain();
@@ -222,7 +245,7 @@ EM_JS(int, netjs_create_host, (), {
             rec.offerSdp = JSON.stringify(pc.localDescription);
         }
     };
-    pc.createOffer().then(function(offer) { return pc.setLocalDescription(offer); });
+    pc.createOffer().then(function(offer) { return pc.setLocalDescription(Module._voice ? Module._voice.tuneSdp(offer) : offer); });
     s.peers[id] = rec;
     return id;
 });
@@ -271,7 +294,7 @@ EM_JS(int, netjs_create_client, (const char* offerJson), {
         if (Module._voice) Module._voice.onAnswer(pc, rec);
         return pc.createAnswer();
     }).then(function(answer) {
-        return pc.setLocalDescription(answer);
+        return pc.setLocalDescription(Module._voice ? Module._voice.tuneSdp(answer) : answer);
     });
     s.peers[id] = rec;
     return id;
@@ -402,7 +425,7 @@ EM_JS(int, netjs_signaling_host, (const char* urlPtr), {
             rec.sigStatus = "waiting for peer (code " + msg.code + ")";
         } else if (msg.type === "peer-joined") {
             rec.sigStatus = "negotiating";
-            pc.createOffer().then(function(offer) { return pc.setLocalDescription(offer); });
+            pc.createOffer().then(function(offer) { return pc.setLocalDescription(Module._voice ? Module._voice.tuneSdp(offer) : offer); });
         } else if (msg.type === "answer") {
             try { pc.setRemoteDescription(msg.sdp); } catch (e) { console.warn("setRemote", e); }
         } else if (msg.type === "error") {
@@ -462,7 +485,7 @@ EM_JS(int, netjs_signaling_join, (const char* urlPtr, const char* codePtr), {
                   if (Module._voice) Module._voice.onAnswer(pc, rec);
                   return pc.createAnswer();
               })
-              .then(function(answer) { return pc.setLocalDescription(answer); });
+              .then(function(answer) { return pc.setLocalDescription(Module._voice ? Module._voice.tuneSdp(answer) : answer); });
         } else if (msg.type === "error") {
             rec.sigStatus = "error: " + (msg.error || "unknown");
         }
