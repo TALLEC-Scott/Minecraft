@@ -714,9 +714,17 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                                    (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
                                     fancyLeafFaceVisible(bt, nbType));
                         }
-                        int val = show ? (int)bt : -1;
+                        // Grass sides under snow get the snowy texture (snow_layer.h).
+                        bool snowy = false;
+                        if (show && bt == GRASS && f < 4) {
+                            Cube* up = getBlockCross(this, c[0], c[1] + 1, c[2], nx_neg, nx_pos, nz_neg, nz_pos);
+                            snowy = snow_layer::snowySide(bt, f, up ? up->getType() : AIR);
+                        }
+                        int val = show ? ((int)bt | (snowy ? snow_layer::SNOWY_SIDE_MASK_FLAG : 0)) : -1;
                         mask[u][v] = val;
-                        mkey[u][v] = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                        int key = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                        if (key != -1 && snowy) key |= snow_layer::SNOWY_SIDE_KEY_BIT;
+                        mkey[u][v] = key;
                         if (val != -1) anyFace = true;
                     }
                 }
@@ -731,6 +739,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             v++;
                             continue;
                         }
+                        const bool snowySide = (bt & snow_layer::SNOWY_SIDE_MASK_FLAG) != 0;
+                        bt &= ~snow_layer::SNOWY_SIDE_MASK_FLAG;
 
                         // Merge only faces with an identical key (mergeKey).
                         // Stop at v_end: rows past the section were never
@@ -748,7 +758,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                         }
 
-                        float layer = (float)TextureArray::layerForFace((block_type)bt, f);
+                        float layer = snowySide ? (float)block_layers::GRASS_SNOW_SIDE_LAYER
+                                                : (float)TextureArray::layerForFace((block_type)bt, f);
                         float d_val = (float)d + fd.d_sign * 0.5f;
 
                         // Greedy merge must not cross section boundary along the v

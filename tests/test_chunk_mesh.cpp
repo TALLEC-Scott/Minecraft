@@ -791,6 +791,31 @@ TEST(ChunkMesh, SnowLayerTopIsShadedAtTheFootOfAWall) {
     EXPECT_GT(openFarSide, 0) << "open ground stays bright";
 }
 
+TEST(ChunkMesh, GrassUnderSnowHasSnowySides) {
+    for (bool greedy : {false, true}) {
+        GreedyGuard g(greedy);
+        MeshInputs in;
+        in.setBlock(4, 40, 4, GRASS);
+        in.setBlock(4, 41, 4, SNOW_LAYER);
+        in.setBlock(5, 40, 4, GRASS); // its +X neighbour, bare: plain grass sides
+        MeshData m = in.build();
+        int snowy = 0, plain = 0;
+        for (size_t i = 0; i < m.verts.size() / sizeof(PackedVertex); ++i) {
+            const PackedVertex& v = opaqueVert(m, i);
+            if (v.normalIdx > 3) continue;
+            if (v.texLayer == block_layers::GRASS_SNOW_SIDE_LAYER) {
+                snowy++;
+                EXPECT_LT(v.px, 2 * 5) << "only the snowed block's sides";
+            } else if (v.texLayer == block_layers::GRASS_SIDE_LAYER) {
+                plain++;
+                EXPECT_GT(v.px, 2 * 4) << "only the bare block's sides";
+            }
+        }
+        EXPECT_EQ(snowy, 3 * 4) << "three open sides (the fourth touches the other grass), greedy=" << greedy;
+        EXPECT_EQ(plain, 3 * 4) << "greedy=" << greedy;
+    }
+}
+
 // --- Fancy leaves: only faces against opaque blocks are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
 
 namespace {

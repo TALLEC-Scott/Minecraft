@@ -81,7 +81,9 @@ constexpr int LARGE_FERN_BOTTOM_LAYER = DOUBLE_TALL_GRASS_TOP_LAYER + 1;
 constexpr int LARGE_FERN_TOP_LAYER = LARGE_FERN_BOTTOM_LAYER + 1;
 constexpr int CACTUS_TOP_LAYER = LARGE_FERN_TOP_LAYER + 1; // top and bottom faces of CACTUS
 constexpr int SNOW_LAYER_LAYER = CACTUS_TOP_LAYER + 1;     // 83: snow texture; vert.shd lowers it (snow_layer.h)
-constexpr int NUM_LAYERS = SNOW_LAYER_LAYER + 1;
+// Side of a grass block under snow (snow_layer.h snowySide): white fringe.
+constexpr int GRASS_SNOW_SIDE_LAYER = SNOW_LAYER_LAYER + 1; // 84
+constexpr int NUM_LAYERS = GRASS_SNOW_SIDE_LAYER + 1;
 // The shaders hard-code these; keep frag.shd / vert.shd in step if they move.
 static_assert(SPRUCE_LEAVES_LAYER == 47 && BIRCH_LEAVES_LAYER == 50 && FERN_LAYER == 51 && ACACIA_LEAVES_LAYER == 67 &&
               RED_AUTUMN_LEAVES_LAYER == 71 && ORANGE_AUTUMN_LEAVES_LAYER == 72 && JUNGLE_LEAVES_LAYER == 76 &&

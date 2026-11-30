@@ -267,9 +267,13 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                                (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
                                 fancyLeafFaceVisible(bt, nbType));
                     }
-                    int val = show ? (int)bt : -1;
+                    // Grass sides under snow get the snowy texture (snow_layer.h).
+                    const bool snowy = show && snow_layer::snowySide(bt, f, getTypeCross(c[0], c[1] + 1, c[2]));
+                    int val = show ? ((int)bt | (snowy ? snow_layer::SNOWY_SIDE_MASK_FLAG : 0)) : -1;
                     mask[u][v] = val;
-                    mkey[u][v] = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                    int key = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                    if (key != -1 && snowy) key |= snow_layer::SNOWY_SIDE_KEY_BIT;
+                    mkey[u][v] = key;
                     if (val != -1) anyFace = true;
                 }
             }
@@ -282,6 +286,8 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                         v++;
                         continue;
                     }
+                    const bool snowySide = (bt & snow_layer::SNOWY_SIDE_MASK_FLAG) != 0;
+                    bt &= ~snow_layer::SNOWY_SIDE_MASK_FLAG;
 
                     // Merge only faces with an identical key — same block,
                     // light and uniform AO — so the per-corner AO/light
@@ -299,7 +305,8 @@ MeshData buildMeshFromData(Cube* blocks, uint8_t* light, uint8_t* waterLevels, i
                         }
                     }
 
-                    float layer = (float)block_layers::layerForFace((block_type)bt, f);
+                    float layer = snowySide ? (float)block_layers::GRASS_SNOW_SIDE_LAYER
+                                            : (float)block_layers::layerForFace((block_type)bt, f);
                     float d_val = (float)d + fd.d_sign * 0.5f;
 
                     float waterY2[4] = {d_val, d_val, d_val, d_val};

@@ -40,6 +40,18 @@ inline bool canRestOn(block_type t) {
     return hasFlag(t, BF_SOLID) && t != ICE && t != CACTUS;
 }
 
+// Grass under snow shows a snowy side (white fringe, texture layer
+// block_layers::GRASS_SNOW_SIDE_LAYER), as in Minecraft: a side face (0..3)
+// of a grass block with a snow layer or a snow block on top.
+inline bool snowySide(block_type bt, int face, block_type above) {
+    return bt == GRASS && face < 4 && (above == SNOW_LAYER || above == SNOW);
+}
+// The greedy meshers carry it in the face mask (above any block_type) and
+// in the merge key (above its water bits), so snowy and plain sides never
+// merge.
+inline constexpr int SNOWY_SIDE_MASK_FLAG = 1 << 8;
+inline constexpr int SNOWY_SIDE_KEY_BIT = 1 << 26;
+
 // The block whose step sound plays under the player: a snow layer in the
 // feet cell crunches over whatever it lies on.
 inline block_type stepSurface(block_type ground, block_type feet) {

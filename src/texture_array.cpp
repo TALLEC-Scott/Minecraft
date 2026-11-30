@@ -48,6 +48,7 @@ static const char* TEXTURE_PATHS[] = {
     "assets/Textures/large_fern_bottom.png",  "assets/Textures/large_fern_top.png",
     "assets/Textures/cactus_top.png",
     "assets/Textures/snow.png", // SNOW_LAYER_LAYER: same texture, its own layer for vert.shd
+    "assets/Textures/grass_side_snowed.png",
 };
 static_assert(sizeof(TEXTURE_PATHS) / sizeof(TEXTURE_PATHS[0]) == block_layers::NUM_LAYERS, "one path per layer");
 static constexpr int NUM_LAYERS = TextureArray::NUM_LAYERS;
