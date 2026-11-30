@@ -689,7 +689,7 @@ int main(int argc, char* argv[]) {
     bool stressWater = false;
     bool benchMobs = false; // --bench-mobs: spawn pigs along the measured path
     unsigned int worldSeed = 0;
-    int benchMeasureFrames = 600; // --bench-frames N: longer samples at high fps
+    int benchMeasureFrames = 600; // --bench-frames N: longer samples at high fps (same 180-block path, slower)
     // --bench-at X,Z[,Y]: start the benchmark camera there (default 15,15 at
     // y 90) to measure a given biome; the measured sprint still heads +X.
     bool benchAtSet = false;
@@ -1829,9 +1829,17 @@ int main(int argc, char* argv[]) {
                     // Stay put looking down at the flood
                     player.getCamera().changeDirection(glm::vec3(0.3f, -0.6f, 0.0f));
                 } else {
-                    // Phase 2 (measured): move forward at fixed sprint speed
+                    // Phase 2 (measured): fly forward along a fixed 180-block
+                    // path (0.3 blocks/frame at the default 600 frames),
+                    // whatever --bench-frames is. The path stays inside the
+                    // render box loaded during warmup (RD 16 = 256 blocks), so
+                    // a long run at high fps can't outrun chunk generation and
+                    // end up over an empty world, and runs of any length cover
+                    // the same scene. Movement is per frame (the camera's
+                    // deltaTime stays at 1/60 here), not per second.
+                    constexpr float BENCH_PATH_BLOCKS = 180.0f;
                     player.getCamera().changeDirection(glm::vec3(1.0f, 0.0f, 0.0f));
-                    player.getCamera().setSpeed(3 * SPEED); // fixed benchmark speed
+                    player.getCamera().setSpeed(BENCH_PATH_BLOCKS / static_cast<float>(MEASURE_FRAMES));
                     player.getCamera().forward();
                 }
 

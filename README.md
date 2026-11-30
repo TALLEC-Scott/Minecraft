@@ -210,7 +210,7 @@ Libraries/    - vendored third-party (GLM, GLAD, stb, miniaudio, GLFW headers)
 ./benchmark.sh "jungle" --headless --bench-at -240,-96   # start at world X,Z[,Y] (default 15,15 at y 90)
 ```
 
-Runs 600 warmup frames (camera spins 360° to stream chunks) then 600 measured frames (sprint forward). Writes per-run CSV history to `benchmark_history/` and compares against the previous run. Output includes frame-time percentiles, GPU timer, memory breakdown, and mesh-build stats. Git tags mark significant performance milestones.
+Runs 600 warmup frames (camera spins 360° to stream chunks) then 600 measured frames flying forward along a fixed 180-block path (`--bench-frames N` spreads the same path over N frames, so longer runs stay inside the loaded area). Writes per-run CSV history to `benchmark_history/` and compares against the previous run. Output includes frame-time percentiles, GPU timer, memory breakdown, and mesh-build stats. Git tags mark significant performance milestones.
 
 <details>
 <summary><b>Performance engineering techniques used</b></summary>
