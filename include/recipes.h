@@ -17,6 +17,9 @@ struct Recipe {
     int width, height;            // pattern size (1..3)
     std::array<ItemId, 9> cells;  // row-major, width × height used; ITEM_EMPTY = must be empty
     ItemDrop result;
+    // Shapeless (Minecraft's flint and steel): the grid holds exactly the
+    // first width × height cells' items, one each, in any cells.
+    bool shapeless = false;
 };
 
 inline const std::vector<Recipe>& allRecipes() {
@@ -35,6 +38,7 @@ inline const std::vector<Recipe>& allRecipes() {
             {2, 2, {blockItem(PLANKS), blockItem(PLANKS), blockItem(PLANKS), blockItem(PLANKS)},
              {blockItem(CRAFTING_TABLE), 1}},
             {2, 2, {blockItem(SAND), blockItem(SAND), blockItem(SAND), blockItem(SAND)}, {blockItem(SANDSTONE), 1}},
+            {2, 1, {ITEM_IRON_INGOT, ITEM_FLINT}, {ITEM_FLINT_AND_STEEL, 1}, true},
         };
         struct Tier {
             ItemId material, pickaxe, axe, shovel, sword;
@@ -70,10 +74,21 @@ inline ItemDrop craftResult(const ItemId* grid, int gridSize) {
                 maxY = std::max(maxY, y);
             }
     if (maxX < 0) return {};
+    // Shapeless: the same items, in any cells.
+    std::vector<ItemId> filled;
+    for (int i = 0; i < gridSize * gridSize; i++)
+        if (grid[i] != ITEM_EMPTY) filled.push_back(grid[i]);
+    std::sort(filled.begin(), filled.end());
+    for (const Recipe& r : allRecipes()) {
+        if (!r.shapeless) continue;
+        std::vector<ItemId> need(r.cells.begin(), r.cells.begin() + r.width * r.height);
+        std::sort(need.begin(), need.end());
+        if (need == filled) return r.result;
+    }
     const int w = maxX - minX + 1, h = maxY - minY + 1;
     auto at = [&](int x, int y) { return grid[(minY + y) * gridSize + minX + x]; };
     for (const Recipe& r : allRecipes()) {
-        if (r.width != w || r.height != h) continue;
+        if (r.shapeless || r.width != w || r.height != h) continue;
         for (bool mirrored : {false, true}) {
             bool match = true;
             for (int y = 0; y < h && match; y++)

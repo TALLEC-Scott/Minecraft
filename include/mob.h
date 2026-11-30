@@ -79,6 +79,7 @@ class Mob {
     bool onGround = false;
     bool inWater = false;
     bool inLava = false;
+    bool inFire = false; // standing in a fire block
     bool inLiquid() const { return inWater || inLava; }
     static constexpr float LAVA_DAMAGE = FireState::LAVA_DAMAGE;
 

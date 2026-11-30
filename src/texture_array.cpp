@@ -49,6 +49,9 @@ static const char* TEXTURE_PATHS[] = {
     "assets/Textures/cactus_top.png",
     "assets/Textures/snow.png", // SNOW_LAYER_LAYER: same texture, its own layer for vert.shd
     "assets/Textures/grass_side_snowed.png",
+    "assets/Textures/fire_0.png", "assets/Textures/fire_1.png", "assets/Textures/fire_2.png",
+    "assets/Textures/fire_3.png", "assets/Textures/fire_4.png", "assets/Textures/fire_5.png",
+    "assets/Textures/fire_6.png", "assets/Textures/fire_7.png", // FIRE_LAYER..: animation frames
 };
 static_assert(sizeof(TEXTURE_PATHS) / sizeof(TEXTURE_PATHS[0]) == block_layers::NUM_LAYERS, "one path per layer");
 static constexpr int NUM_LAYERS = TextureArray::NUM_LAYERS;

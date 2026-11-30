@@ -130,6 +130,8 @@ class Inventory {
         ITEM_DIAMOND_AXE,
         ITEM_DIAMOND_SHOVEL,
         ITEM_DIAMOND_SWORD,
+        ITEM_FLINT,
+        ITEM_FLINT_AND_STEEL,
         ITEM_APPLE,
         ITEM_RAW_PORKCHOP,
         ITEM_RAW_BEEF,

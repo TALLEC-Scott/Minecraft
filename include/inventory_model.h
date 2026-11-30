@@ -21,9 +21,10 @@ struct ItemStack {
     }
 };
 
-// Tools don't stack, as in Minecraft; everything else stacks to 64.
+// Tools (and flint and steel) don't stack, as in Minecraft; everything
+// else stacks to 64.
 inline int maxStackSize(ItemId id) {
-    return isTool(id) ? 1 : 64;
+    return isTool(id) || id == ITEM_FLINT_AND_STEEL ? 1 : 64;
 }
 
 class PlayerInventory {

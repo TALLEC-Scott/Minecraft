@@ -6,6 +6,11 @@
 
 static constexpr int HDIRS[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
+// A cell a liquid may flow into: air, or fire (which it puts out / burns over).
+static bool isOpen(block_type t) {
+    return t == AIR || t == FIRE;
+}
+
 WaterSimulator::~WaterSimulator() {
     if (flowSound) {
         if (audioLoaded) ma_sound_uninit(flowSound);
@@ -238,7 +243,8 @@ bool WaterSimulator::tickChannel(Channel& ch) {
         // pouring onto water turns that water into stone.
         if (y > 0) {
             block_type belowType = chunk->getBlockType(lx, y - 1, lz);
-            if (belowType == AIR) {
+            if (isOpen(belowType)) {
+                if (belowType == FIRE && !isLava) doused.emplace_back(x, y - 1, z);
                 world->setBlock(x, y - 1, z, fluid, WATER_FALLING_FLAG);
                 wake(x, y - 1, z);
                 wake(x, y, z);
@@ -262,7 +268,7 @@ bool WaterSimulator::tickChannel(Channel& ch) {
             landed = true;
         } else {
             block_type belowType = chunk->getBlockType(lx, y - 1, lz);
-            if (belowType == AIR) {
+            if (isOpen(belowType)) {
                 landed = false;
             } else if (belowType == fluid) {
                 uint8_t belowRaw = chunk->getWaterLevel(lx, y - 1, lz);
@@ -298,7 +304,7 @@ bool WaterSimulator::tickChannel(Channel& ch) {
         // an existing pool, it dissipates into the pool — no extra layer
         // above the pool surface.
         block_type belowForSpread = y > 0 ? chunk->getBlockType(lx, y - 1, lz) : STONE;
-        bool solidBelow = (y > 0) && belowForSpread != AIR && belowForSpread != fluid;
+        bool solidBelow = (y > 0) && !isOpen(belowForSpread) && belowForSpread != fluid;
         bool canSpreadFalling = falling && solidBelow;
         uint8_t spreadLevel = falling ? 0 : level;
         const int nextLevel = spreadLevel + r.levelStep;
@@ -320,9 +326,9 @@ bool WaterSimulator::tickChannel(Channel& ch) {
                         auto sc = resolver.local(sx, sz);
                         if (!sc.chunk) break;
                         block_type t = sc.chunk->getBlockType(sc.lx, y, sc.lz);
-                        if (t != AIR && t != fluid) break; // wall — no path this way
+                        if (!isOpen(t) && t != fluid) break; // wall — no path this way
                         block_type below = sc.chunk->getBlockType(sc.lx, y - 1, sc.lz);
-                        bool drop = below == AIR ||
+                        bool drop = isOpen(below) ||
                                     (below == fluid && waterIsFalling(sc.chunk->getWaterLevel(sc.lx, y - 1, sc.lz)));
                         if (drop) {
                             dirDist[d] = step;
@@ -339,7 +345,8 @@ bool WaterSimulator::tickChannel(Channel& ch) {
                 auto n = resolver.local(nx, nz);
                 if (!n.chunk) continue;
                 block_type nbt = n.chunk->getBlockType(n.lx, y, n.lz);
-                if (nbt == AIR) {
+                if (isOpen(nbt)) {
+                    if (nbt == FIRE && !isLava) doused.emplace_back(nx, y, nz);
                     world->setBlock(nx, y, nz, fluid, uint8_t(nextLevel));
                     wake(nx, y, nz);
                     anyChanged = true;

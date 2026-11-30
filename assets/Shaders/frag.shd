@@ -102,7 +102,16 @@ void main() {
         }
     }
 
-    vec4 texColor = texture(ourTexture, vec3(uv, texLayer));
+    // Fire (85..92, block_layers::FIRE_LAYER): step through its 8 frames,
+    // each block on its own phase so neighbouring fires don't flicker in step.
+    float isFire = float(texLayer > 84.5 && texLayer < 92.5);
+    float sampleLayer = texLayer;
+    if (isFire > 0.5) {
+        vec3 cell = floor(FragPos + 0.5);
+        float phase = floor(fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 8.0);
+        sampleLayer = 85.0 + mod(floor(time * 12.0) + phase, 8.0);
+    }
+    vec4 texColor = texture(ourTexture, vec3(uv, sampleLayer));
     texColor.rgb *= entityColor;
 
     // Cool-blue hue shift for snow (layer 13, and 83: snow layers) so
@@ -166,8 +175,8 @@ void main() {
     vec3 blockLit = texColor.rgb * bl * ao * vec3(1.0, 0.9, 0.75);
     litColor = max(litColor, blockLit);
 
-    // Lava lights itself: full texture brightness whatever the sky.
-    litColor = mix(litColor, texColor.rgb, isLava);
+    // Lava and fire light themselves: full texture brightness whatever the sky.
+    litColor = mix(litColor, texColor.rgb, max(isLava, isFire));
 
     // Water effects (branchless multiply — no-op when not water)
     litColor *= mix(vec3(1.0), vec3(0.6, 0.8, 1.0), waterOnly);

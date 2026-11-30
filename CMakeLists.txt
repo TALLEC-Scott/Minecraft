@@ -63,6 +63,7 @@ set(COMMON_SOURCES
     src/audio_output.cpp
     src/miniaudio.cpp
     src/WaterSimulator.cpp
+    src/fire_spread.cpp
     src/inventory.cpp
     src/world_save.cpp
     src/level_data.cpp
@@ -331,6 +332,7 @@ else()
         tests/test_held_item_pose.cpp
         tests/test_audio_assets.cpp
         tests/test_snow_layer.cpp
+        tests/test_fire.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp
@@ -352,6 +354,7 @@ else()
         src/perlin_noise.cpp
         src/game_state.cpp
         src/WaterSimulator.cpp
+        src/fire_spread.cpp
         src/miniaudio.cpp
         src/chunk_mesh.cpp
         src/tnt_entity.cpp

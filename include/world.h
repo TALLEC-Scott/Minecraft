@@ -16,6 +16,7 @@ class BlockEffects;
 class MobManager;
 class ParticleSystem;
 class TorchModel;
+class FireSpread;
 
 class World {
   public:
@@ -64,6 +65,14 @@ class World {
     MobManager* mobManager; // living mobs + projectiles, 20 TPS (see mob_manager.h)
     ParticleSystem* particles;
     BlockEffects* blockEffects; // ambient block sounds + particles (lava, torches)
+    FireSpread* fireSpread;     // fire automaton + lava ignition, 20 TPS (fire_spread.h)
+    // Lights a fire at `p` (flint and steel): only into air where fire may
+    // stand (fire_rules.h canStand). Returns whether it lit.
+    bool igniteFire(glm::ivec3 p) const;
+    // Game ticks run by the fire automaton (20 TPS).
+    mutable uint64_t fireTicks = 0;
+    mutable float fireAccumulator = 0.0f;
+    mutable double lastUpdateTime = 0.0;
 
     // Camera-shake magnitude set by explode(); main.cpp decays it per-frame
     // and offsets the view. Mutable because the World pointer is shared via

@@ -38,3 +38,6 @@ modified versions of them, stay under CC BY-SA 4.0; the rest of the project is u
 Note: Mineclonia's `mcl_core/README.md` still says its textures come from the "Faithful 1.11"
 pack, which conflicts with the repository-wide `LEGAL.md`. The `mcl_core` files above (stick,
 coal, apple, iron ingot, diamond) are used on the strength of `LEGAL.md`.
+
+Except `flint.png` and `flint_and_steel.png`, the project's own, drawn in
+`scripts/fire_assets/items.py` (`scripts/fire_assets/make.sh` rebuilds them).

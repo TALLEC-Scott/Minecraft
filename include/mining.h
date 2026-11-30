@@ -75,6 +75,7 @@ inline BlockMining blockMining(block_type t) {
         /* LARGE_FERN            */ {0.0f, ToolKind::None, false},
         /* LARGE_FERN_TOP        */ {0.0f, ToolKind::None, false},
         /* SNOW_LAYER            */ {0.1f, ToolKind::Shovel, false},
+        /* FIRE                  */ {0.0f, ToolKind::None, false}, // punched out
     };
     // clang-format on
     static_assert(sizeof(table) / sizeof(table[0]) == BLOCK_TYPE_COUNT, "one row per block_type");
@@ -122,6 +123,8 @@ inline ItemDrop blockDrop(block_type t, ItemId held, float roll) {
         return {blockItem(DIRT), 1};
     case STONE:
         return {blockItem(COBBLESTONE), 1};
+    case GRAVEL: // Minecraft: flint 10% of the time
+        return roll < 0.1f ? ItemDrop{ITEM_FLINT, 1} : ItemDrop{blockItem(GRAVEL), 1};
     case COAL_ORE:
         return {ITEM_COAL, 1};
     // No furnace yet, so iron ore drops the ingot directly.
@@ -151,6 +154,7 @@ inline ItemDrop blockDrop(block_type t, ItemId held, float roll) {
     case LARGE_FERN_TOP:
     case ICE: // Minecraft: ice drops nothing without Silk Touch
     case SNOW_LAYER: // Minecraft: a snowball with a shovel; no snowballs here
+    case FIRE:
         return {};
     // 0..2 sticks, as in Minecraft (no shears to keep the bush itself).
     case DEAD_BUSH:

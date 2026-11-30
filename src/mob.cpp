@@ -26,6 +26,11 @@ bool MobContext::isLava(int x, int y, int z) const {
     return blocks->blockAt(x, y, z) == LAVA;
 }
 
+bool MobContext::isFire(int x, int y, int z) const {
+    if (y < 0 || y >= CHUNK_HEIGHT) return false;
+    return blocks->blockAt(x, y, z) == FIRE;
+}
+
 int MobContext::lightAt(int x, int y, int z) const {
     if (y >= CHUNK_HEIGHT) return std::max(0, 15 - skyDarken);
     if (y < 0) return 0;
@@ -123,8 +128,9 @@ void Mob::tick(MobContext& ctx) {
     lookedThisTick = false;
 
     updateWater(ctx);
-    // Lava: 4 damage per hit; the 10-tick invulnerability paces it.
+    // Lava: 4 damage per hit, fire 1; the 10-tick invulnerability paces it.
     if (inLava && !dying) damage(LAVA_DAMAGE, pos, 0.0f);
+    else if (inFire && !dying) damage(FireState::FIRE_BLOCK_DAMAGE, pos, 0.0f);
 
     if (!dying) {
         aiTick(ctx);
@@ -191,6 +197,8 @@ void Mob::fireTick() {
         fire.extinguish();
     } else if (inLava && !dying) {
         fire.ignite(LAVA_FIRE_TICKS);
+    } else if (inFire && !dying) {
+        fire.ignite(FireState::FIRE_BLOCK_TICKS);
     }
     // No knockback; i-frames from a recent hit can swallow one tick of
     // fire damage, as in Minecraft.
@@ -236,6 +244,7 @@ void Mob::updateWater(MobContext& ctx) {
     glm::ivec3 mid = MobContext::blockAtPos(center());
     inWater = ctx.isWater(feet.x, feet.y, feet.z) || ctx.isWater(mid.x, mid.y, mid.z);
     inLava = ctx.isLava(feet.x, feet.y, feet.z) || ctx.isLava(mid.x, mid.y, mid.z);
+    inFire = ctx.isFire(feet.x, feet.y, feet.z) || ctx.isFire(mid.x, mid.y, mid.z);
     if (inLiquid()) fallDistance = 0.0f;
 }
 
@@ -245,7 +254,7 @@ bool Mob::dropAhead(MobContext& ctx, glm::vec3 dir) const {
     int feetY = MobContext::blockAtPos(pos).y;
     // Solid at feet level = a ledge to step onto, not a drop.
     if (ctx.isSolid(b.x, feetY, b.z)) return false;
-    if (ctx.isLava(b.x, feetY, b.z)) return true; // lava ahead: treat like a cliff
+    if (ctx.isLava(b.x, feetY, b.z) || ctx.isFire(b.x, feetY, b.z)) return true; // lava / fire ahead: a cliff
     for (int y = feetY - 1; y >= feetY - 4; --y) {
         if (ctx.isLava(b.x, y, b.z)) return true;
         if (ctx.isWater(b.x, y, b.z)) return true;
