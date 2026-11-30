@@ -22,9 +22,6 @@
 //                 adds a little JS overhead per call; default on)
 //   mute=1        mute music + sounds
 //   settle=S      give up waiting for streaming after S seconds (default 60)
-//   uploads=legacy|smooth   chunk mesh uploads as before the upload budget
-//                 (no budget, 32-bit indices, glBufferData per upload) or
-//                 smoothed (upload_budget.h); default per build
 //
 // The world is a throwaway Creative world (saves/_webbench, never synced
 // to IndexedDB), mobs don't spawn, time is pinned to noon at the start.
@@ -53,7 +50,6 @@ struct Options {
     bool glCount = true;
     bool mute = false;
     double settleTimeout = 60.0;
-    int legacyUploads = -1; // uploads=legacy|smooth; -1 = build default
 };
 
 // Parse "?a=1&b=2" (leading '?' optional). Unknown keys are ignored;
@@ -86,8 +82,6 @@ struct Frame {
     double chunkUpdateMs = 0, drainMs = 0, cullMs = 0, opaqueMs = 0, torchMs = 0, liquidMs = 0;
     double uploadMs = 0, syncMeshMs = 0;
     int meshUploads = 0, syncMeshBuilds = 0, chunksIntegrated = 0, meshQueued = 0;
-    int uploadsDeferred = 0; // visible chunks that waited for the upload budget
-    double backlogBytes = 0, budgetBytes = 0; // upload_budget.h state
     double uploadBytes = 0;
     int chunkDrawCalls = 0, tris = 0, chunksRendered = 0;
     // From the WebGL wrapper (-1 = not counted).

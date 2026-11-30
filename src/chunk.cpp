@@ -8,7 +8,6 @@
 #include "light_data.h"
 #include "texture_array.h"
 #include "profiler.h"
-#include <initializer_list>
 #include "gl_header.h"
 #include <random>
 #include <algorithm>
@@ -333,8 +332,6 @@ Chunk::MemBreakdown Chunk::memoryBreakdown() const {
     }
     mb.pendingMesh += pendingMesh.verts.capacity() + pendingMesh.waterVerts.capacity();
     mb.pendingMesh += pendingMesh.opaqueIdx.capacity() * sizeof(unsigned int);
-    mb.pendingMesh += pendingMesh.crossIdx.capacity() * sizeof(unsigned int);
-    mb.pendingMesh += (pendingMesh.solidIdx16.capacity() + pendingMesh.waterIdx16.capacity()) * sizeof(uint16_t);
     mb.pendingMesh += pendingMesh.waterIdx.capacity() * sizeof(unsigned int);
     return mb;
 }
@@ -1166,124 +1163,78 @@ void Chunk::buildMeshDataAsync(const NeighborBorders& borders) {
     g_frame.meshBuilds++;
 }
 
-// Write `parts` back to back into the buffer bound at `target`, reusing its
-// storage when it is big enough (no reallocation), else growing it with 25%
-// slack. Storage much larger than needed is shrunk so a chunk that once had
-// a big mesh doesn't keep holding it.
-namespace {
-struct BufferPart {
-    const void* data;
-    size_t bytes;
-};
-void writeBuffer(GLenum target, GLsizeiptr& cap, std::initializer_list<BufferPart> parts) {
-    size_t total = 0;
-    for (const BufferPart& p : parts) total += p.bytes;
-    auto need = static_cast<GLsizeiptr>(total);
-    if (g_legacyMeshUploads || need > cap || (cap > 65536 && need < cap / 4)) {
-        GLsizeiptr grown = need + need / 4;
-        grown = (grown + 4095) & ~static_cast<GLsizeiptr>(4095);
-        if (g_legacyMeshUploads) grown = need; // exact size every time, as before
-        glBufferData(target, grown, nullptr, GL_DYNAMIC_DRAW);
-        cap = grown;
-    }
-    GLintptr off = 0;
-    for (const BufferPart& p : parts) {
-        if (p.bytes) glBufferSubData(target, off, static_cast<GLsizeiptr>(p.bytes), p.data);
-        off += static_cast<GLintptr>(p.bytes);
-    }
-}
-} // namespace
-
 void Chunk::uploadMesh() {
     if (!pendingMesh.ready) return;
     AccumZone benchZone(g_frame.meshUploadMs);
-    packIndices16(pendingMesh, !g_legacyMeshUploads); // no-op when the worker already did it
-    const MeshData& m = pendingMesh;
-    const size_t bytes = m.uploadBytes();
     g_frame.meshUploads++;
-    g_frame.meshUploadBytes += bytes;
-    g_uploadBudget.spend(static_cast<long long>(bytes));
+    g_frame.meshUploadBytes += pendingMesh.verts.size() + pendingMesh.waterVerts.size() +
+                               (pendingMesh.opaqueIdx.size() + pendingMesh.crossIdx.size() + pendingMesh.waterIdx.size()) *
+                                   sizeof(unsigned int);
 
     // --- Opaque VBO/VAO (int16 positions, 12-byte PackedVertex) ---
-    // Opaque cube-face indices first, then cross-plant indices. Render
-    // splits the draw at the boundary so GL_CULL_FACE can be disabled for
-    // the plant tail without emitting reverse-winding duplicates.
-    bool newVao = chunkVAO == 0;
-    if (newVao) {
+    if (chunkVAO == 0) {
         glGenVertexArrays(1, &chunkVAO);
         glGenBuffers(1, &chunkVBO);
         glGenBuffers(1, &chunkEBO);
     }
     glBindVertexArray(chunkVAO);
     glBindBuffer(GL_ARRAY_BUFFER, chunkVBO);
-    writeBuffer(GL_ARRAY_BUFFER, chunkVBOCap, {{m.verts.data(), m.verts.size()}});
+    glBufferData(GL_ARRAY_BUFFER, pendingMesh.verts.size(), pendingMesh.verts.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunkEBO);
-    if (m.solid16)
-        writeBuffer(GL_ELEMENT_ARRAY_BUFFER, chunkEBOCap, {{m.solidIdx16.data(), m.solidIdx16.size() * sizeof(uint16_t)}});
-    else
-        writeBuffer(GL_ELEMENT_ARRAY_BUFFER, chunkEBOCap,
-                    {{m.opaqueIdx.data(), m.opaqueIdx.size() * sizeof(unsigned int)},
-                     {m.crossIdx.data(), m.crossIdx.size() * sizeof(unsigned int)}});
-    solidIdxType = m.solid16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
-    if (newVao) {
-        // The VAO keeps these across re-uploads (same buffer objects).
-        constexpr int STRIDE = 12;
-        glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, STRIDE, nullptr);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 2, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)6);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)8);
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)9);
-        glEnableVertexAttribArray(3);
-        glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)10);
-        glEnableVertexAttribArray(4);
-        glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)11);
-        glEnableVertexAttribArray(5);
-    }
+    // Pack opaque cube-face indices first, then cross-plant indices. Render
+    // splits the draw at the boundary so we can disable GL_CULL_FACE for
+    // the plant tail without emitting reverse-winding duplicates.
+    size_t opaqueIdxBytes = pendingMesh.opaqueIdx.size() * sizeof(unsigned int);
+    size_t crossIdxBytes = pendingMesh.crossIdx.size() * sizeof(unsigned int);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, opaqueIdxBytes + crossIdxBytes, nullptr, GL_STATIC_DRAW);
+    if (opaqueIdxBytes) glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, opaqueIdxBytes, pendingMesh.opaqueIdx.data());
+    if (crossIdxBytes)
+        glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, opaqueIdxBytes, crossIdxBytes, pendingMesh.crossIdx.data());
+    constexpr int STRIDE = 12;
+    glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, STRIDE, nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)6);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)8);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)9);
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)10);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_FALSE, STRIDE, (void*)11);
+    glEnableVertexAttribArray(5);
     glBindVertexArray(0);
 
-    // --- Water VBO/VAO (float32 positions, 20-byte WaterVertex) ---
-    // Created only once a chunk has liquid; most land chunks never do.
-    if (m.waterCount > 0 || waterVAO != 0) {
-        bool newWaterVao = waterVAO == 0;
-        if (newWaterVao) {
-            glGenVertexArrays(1, &waterVAO);
-            glGenBuffers(1, &waterVBO);
-            glGenBuffers(1, &waterEBO);
-        }
-        glBindVertexArray(waterVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, waterVBO);
-        writeBuffer(GL_ARRAY_BUFFER, waterVBOCap, {{m.waterVerts.data(), m.waterVerts.size()}});
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, waterEBO);
-        if (m.water16)
-            writeBuffer(GL_ELEMENT_ARRAY_BUFFER, waterEBOCap,
-                        {{m.waterIdx16.data(), m.waterIdx16.size() * sizeof(uint16_t)}});
-        else
-            writeBuffer(GL_ELEMENT_ARRAY_BUFFER, waterEBOCap,
-                        {{m.waterIdx.data(), m.waterIdx.size() * sizeof(unsigned int)}});
-        waterIdxType = m.water16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
-        if (newWaterVao) {
-            constexpr int WSTRIDE = 20;
-            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, WSTRIDE, nullptr); // float pos at offset 0
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(1, 2, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)12);
-            glEnableVertexAttribArray(1);
-            glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)14);
-            glEnableVertexAttribArray(2);
-            glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)15);
-            glEnableVertexAttribArray(3);
-            glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)16);
-            glEnableVertexAttribArray(4);
-            glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)17);
-            glEnableVertexAttribArray(5);
-        }
-        glBindVertexArray(0);
+    // --- Water VBO/VAO (float32 positions, 18-byte WaterVertex) ---
+    if (waterVAO == 0) {
+        glGenVertexArrays(1, &waterVAO);
+        glGenBuffers(1, &waterVBO);
+        glGenBuffers(1, &waterEBO);
     }
+    glBindVertexArray(waterVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, waterVBO);
+    glBufferData(GL_ARRAY_BUFFER, pendingMesh.waterVerts.size(), pendingMesh.waterVerts.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, waterEBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, pendingMesh.waterIdx.size() * sizeof(unsigned int),
+                 pendingMesh.waterIdx.data(), GL_STATIC_DRAW);
+    constexpr int WSTRIDE = 20;
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, WSTRIDE, nullptr); // float pos at offset 0
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)12);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)14);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)15);
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(4, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)16);
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(5, 1, GL_UNSIGNED_BYTE, GL_FALSE, WSTRIDE, (void*)17);
+    glEnableVertexAttribArray(5);
+    glBindVertexArray(0);
 
-    opaqueIndexCount = (int)m.opaqueCount;
-    crossIndexCount = (int)m.crossCount;
-    waterIndexCount = (int)m.waterCount;
+    opaqueIndexCount = (int)pendingMesh.opaqueIdx.size();
+    crossIndexCount = (int)pendingMesh.crossIdx.size();
+    waterIndexCount = (int)pendingMesh.waterIdx.size();
     // Cave-culling metadata travels with the mesh so ranges always match
     // the buffers uploaded just above. Sections dirtied after this mesh
     // was built keep CONN_ALL via markSectionDirty (never wrongly cull).
@@ -1311,15 +1262,9 @@ void Chunk::uploadMesh() {
 
 std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const NeighborChunks& nc) {
     framesSinceRender = 0;
-    // Nearest chunks call this first (World::render sorts front to back),
-    // so they get the frame's upload budget; the rest keep drawing their
-    // previous mesh and upload on a later frame.
     if (pendingMesh.ready) {
-        if (g_uploadBudget.allows())
-            uploadMesh();
-        else
-            g_frame.uploadsDeferred++;
-    } else if (isMeshDirty() && !meshBuildInFlight && g_frame.meshBuildBudget > 0 && g_uploadBudget.allows()) {
+        uploadMesh();
+    } else if (isMeshDirty() && !meshBuildInFlight && g_frame.meshBuildBudget > 0) {
         buildMesh(nc);
         uploadMesh();
         g_frame.meshBuildBudget--;
@@ -1350,11 +1295,10 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
     };
 
     if ((opaqueIndexCount > 0 || crossIndexCount > 0) && visibleSections != 0) {
-        const size_t idxSize = solidIdxType == GL_UNSIGNED_SHORT ? sizeof(uint16_t) : sizeof(unsigned int);
         glBindVertexArray(chunkVAO);
         if (opaqueIndexCount > 0) {
             if (visibleSections == 0xFF) {
-                glDrawElements(GL_TRIANGLES, opaqueIndexCount, solidIdxType, nullptr);
+                glDrawElements(GL_TRIANGLES, opaqueIndexCount, GL_UNSIGNED_INT, nullptr);
                 g_frame.opaqueTriangles += opaqueIndexCount / 3;
                 g_frame.vertexCount += opaqueIndexCount / 6 * 4;
                 g_frame.opaqueDrawCalls++;
@@ -1364,9 +1308,9 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
                         return std::pair<uint32_t, uint32_t>{sectionRanges[s].opaqueStart,
                                                              sectionRanges[s].opaqueCount};
                     },
-                    [this, idxSize](uint32_t first, uint32_t count) {
-                        glDrawElements(GL_TRIANGLES, (GLsizei)count, solidIdxType,
-                                       (const void*)(static_cast<size_t>(first) * idxSize));
+                    [](uint32_t first, uint32_t count) {
+                        glDrawElements(GL_TRIANGLES, (GLsizei)count, GL_UNSIGNED_INT,
+                                       (const void*)(static_cast<size_t>(first) * sizeof(unsigned int)));
                         g_frame.opaqueTriangles += (int)count / 3;
                         g_frame.vertexCount += (int)count / 6 * 4;
                         g_frame.opaqueDrawCalls++;
@@ -1380,8 +1324,8 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
             glDisable(GL_CULL_FACE);
             const size_t crossBase = static_cast<size_t>(opaqueIndexCount);
             if (visibleSections == 0xFF) {
-                glDrawElements(GL_TRIANGLES, crossIndexCount, solidIdxType,
-                               (const void*)(crossBase * idxSize));
+                glDrawElements(GL_TRIANGLES, crossIndexCount, GL_UNSIGNED_INT,
+                               (const void*)(crossBase * sizeof(unsigned int)));
                 g_frame.opaqueTriangles += crossIndexCount / 3;
                 g_frame.vertexCount += crossIndexCount / 6 * 4;
                 g_frame.opaqueDrawCalls++;
@@ -1390,9 +1334,9 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
                     [this](int s) {
                         return std::pair<uint32_t, uint32_t>{sectionRanges[s].crossStart, sectionRanges[s].crossCount};
                     },
-                    [this, crossBase, idxSize](uint32_t first, uint32_t count) {
-                        glDrawElements(GL_TRIANGLES, (GLsizei)count, solidIdxType,
-                                       (const void*)((crossBase + first) * idxSize));
+                    [crossBase](uint32_t first, uint32_t count) {
+                        glDrawElements(GL_TRIANGLES, (GLsizei)count, GL_UNSIGNED_INT,
+                                       (const void*)((crossBase + first) * sizeof(unsigned int)));
                         g_frame.opaqueTriangles += (int)count / 3;
                         g_frame.vertexCount += (int)count / 6 * 4;
                         g_frame.opaqueDrawCalls++;
@@ -1407,10 +1351,9 @@ std::vector<Cube*> Chunk::render(const Shader& /*shaderProgram*/, const Neighbor
 void Chunk::renderWater(const Shader& /*shaderProgram*/, Chunk* /*nx_neg*/, Chunk* /*nx_pos*/, Chunk* /*nz_neg*/,
                         Chunk* /*nz_pos*/) {
     if (waterIndexCount <= 0 || visibleSections == 0) return;
-    const size_t idxSize = waterIdxType == GL_UNSIGNED_SHORT ? sizeof(uint16_t) : sizeof(unsigned int);
     glBindVertexArray(waterVAO);
     if (visibleSections == 0xFF) {
-        glDrawElements(GL_TRIANGLES, waterIndexCount, waterIdxType, nullptr);
+        glDrawElements(GL_TRIANGLES, waterIndexCount, GL_UNSIGNED_INT, nullptr);
         g_frame.waterTriangles += waterIndexCount / 3;
         g_frame.waterDrawCalls++;
         return;
@@ -1428,8 +1371,8 @@ void Chunk::renderWater(const Shader& /*shaderProgram*/, Chunk* /*nx_neg*/, Chun
             }
             runCount += cnt;
         } else if (runStart >= 0) {
-            glDrawElements(GL_TRIANGLES, (GLsizei)runCount, waterIdxType,
-                           (const void*)(static_cast<size_t>(runFirst) * idxSize));
+            glDrawElements(GL_TRIANGLES, (GLsizei)runCount, GL_UNSIGNED_INT,
+                           (const void*)(static_cast<size_t>(runFirst) * sizeof(unsigned int)));
             g_frame.waterTriangles += (int)runCount / 3;
             g_frame.waterDrawCalls++;
             runStart = -1;

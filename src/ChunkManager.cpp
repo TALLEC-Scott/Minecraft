@@ -82,8 +82,6 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
         }
     }
 
-    updateUploadThrottle(cameraPosition);
-
     // Flush pendingMesh for chunks that haven't been rendered in a while.
     // Without this, async mesh builds for invisible chunks leak the full
     // combined mesh data (hundreds of MB across the world).
@@ -98,7 +96,6 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
     constexpr int STALE_FRAMES = 20;
     constexpr int FLUSH_BUDGET = 16; // cap per-frame uploads to avoid stalls
     int flushed = 0;
-    long long backlog = 0; // built meshes still waiting after the flush
     {
         ZoneScopedN("ChunkMgr::staleMeshScan");
         for (auto it = chunksWithPendingMesh.begin(); it != chunksWithPendingMesh.end();) {
@@ -109,23 +106,15 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
                 continue;
             }
             cIt->second.framesSinceRender++;
-            auto bytes = static_cast<long long>(cIt->second.pendingUploadBytes());
-            // Out-of-view meshes only use what the last render left of the
-            // upload budget (upload_budget.h): visible ones come first.
-            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET && g_uploadBudget.allows()) {
-                cIt->second.uploadMesh(); // spends `bytes`
-                g_uploadBudget.flushUsed += bytes;
+            if (cIt->second.framesSinceRender > STALE_FRAMES && flushed < FLUSH_BUDGET) {
+                cIt->second.uploadMesh();
                 flushed++;
                 it = chunksWithPendingMesh.erase(it);
             } else {
-                backlog += bytes;
                 ++it;
             }
         }
     }
-    // The next refill sizes the budget from what is waiting.
-    g_uploadBudget.backlog = backlog;
-    g_frame.uploadBacklogBytes = backlog;
 
     // Sample memory once per second (totalChunkMemory iterates all chunks,
     // not cheap enough for per-frame).
@@ -151,17 +140,6 @@ void ChunkManager::update(glm::vec3 cameraPosition) {
         g_frame.processRssBytes = rss;
         lastMemSample = now;
     }
-}
-
-void ChunkManager::updateUploadThrottle(glm::vec3 cameraPosition) {
-    // Loading a world or standing still uploads everything as soon as it's
-    // built (fastest load, no visible holes); smoothing is for flying
-    // through a loaded world, where upload bursts show up as stutter.
-    constexpr int STILL_FRAMES = 30; // moving = moved within the last 30 frames
-    framesSinceMove = glm::distance(cameraPosition, lastCameraPos) > 1e-3f ? 0 : framesSinceMove + 1;
-    lastCameraPos = cameraPosition;
-    if (!loadDone && currentMin.x != INT_MIN && pendingChunks.empty()) loadDone = true;
-    g_uploadBudget.setThrottle(!g_legacyMeshUploads && loadDone && framesSinceMove < STILL_FRAMES);
 }
 
 ChunkManager::StreamStats ChunkManager::streamStats() {
@@ -289,7 +267,6 @@ void ChunkManager::workerLoop() {
                 Chunk::MeshData mesh =
                     buildMeshFromData(meshReq.blocks.get(), meshReq.skyLight.get(), meshReq.waterLevels.get(),
                                       meshReq.maxSolidY, meshReq.chunkX, meshReq.chunkZ, meshReq.borders);
-                packIndices16(mesh, !g_legacyMeshUploads); // 16-bit indices off the main thread
                 std::lock_guard<std::mutex> lock(resultMutex);
                 meshResultQueue.push({meshReq.pos, std::move(mesh)});
             }

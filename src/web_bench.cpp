@@ -127,9 +127,6 @@ bool parseQuery(const std::string& query, Options& out, std::string& error) {
         } else if (key == "mute") {
             if (!toFlag(val, flag)) return bad();
             out.mute = flag != 0;
-        } else if (key == "uploads") {
-            if (val != "legacy" && val != "smooth") return bad();
-            out.legacyUploads = val == "legacy" ? 1 : 0;
         } else if (key == "settle") {
             if (!toDouble(val, d) || d < 0 || d > 3600) return bad();
             out.settleTimeout = d;
@@ -216,14 +213,7 @@ std::string Recorder::summary(const std::string& label, double seconds, int chun
     if (counted) o << " glTexUploadsPerFrame=" << avg([](const Frame& f) { return f.glTexUploads; });
     o << " syncMeshPerFrame=" << avg([](const Frame& f) { return f.syncMeshBuilds; })
       << " integratedPerFrame=" << avg([](const Frame& f) { return f.chunksIntegrated; })
-      << " meshQueuedPerFrame=" << avg([](const Frame& f) { return f.meshQueued; })
-      << " deferredPerFrame=" << avg([](const Frame& f) { return f.uploadsDeferred; });
-    o.precision(0);
-    o << " maxUploadBytes=" << percentile(col([](const Frame& f) { return f.uploadBytes; }), 100)
-      << " backlogBytes=" << avg([](const Frame& f) { return f.backlogBytes; })
-      << " maxBacklogBytes=" << percentile(col([](const Frame& f) { return f.backlogBytes; }), 100)
-      << " budgetBytes=" << avg([](const Frame& f) { return f.budgetBytes; });
-    o.precision(2);
+      << " meshQueuedPerFrame=" << avg([](const Frame& f) { return f.meshQueued; });
     // Main-thread ms per frame by section (they add up to `busy`), then the
     // nested zones inside them.
     for (int i = 0; i < SECTION_COUNT; ++i) o << " s." << sectionName(static_cast<Section>(i)) << "=" << secAvg(static_cast<Section>(i));

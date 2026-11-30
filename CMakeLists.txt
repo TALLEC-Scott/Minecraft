@@ -13,12 +13,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Treat compiler warnings as errors. On by default (like the linter);
 # disable with -DWARNINGS_AS_ERRORS=OFF if third-party code misbehaves.
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
-# Baseline for the web bench: chunk meshes uploaded as before the upload
-# budget (upload_budget.h). Same as the `uploads=legacy` URL option.
-option(MC_LEGACY_MESH_UPLOADS "Upload chunk meshes without the budget / 16-bit indices" OFF)
-if(MC_LEGACY_MESH_UPLOADS)
-  add_compile_definitions(MC_LEGACY_MESH_UPLOADS)
-endif()
 if(WARNINGS_AS_ERRORS)
   if(MSVC)
     set(WARNING_FLAGS /W4 /WX)
@@ -338,8 +332,6 @@ else()
         tests/test_held_item_pose.cpp
         tests/test_audio_assets.cpp
         tests/test_web_bench.cpp
-        tests/test_mesh_upload.cpp
-        tests/test_upload_budget.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp

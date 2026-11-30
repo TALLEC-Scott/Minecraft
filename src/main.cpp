@@ -904,9 +904,6 @@ struct WebBenchRun {
         cur.syncMeshBuilds = f.meshBuilds;
         cur.chunksIntegrated = f.chunksIntegrated;
         cur.meshQueued = f.meshBuildsQueued;
-        cur.uploadsDeferred = f.uploadsDeferred;
-        cur.backlogBytes = static_cast<double>(f.uploadBacklogBytes);
-        cur.budgetBytes = static_cast<double>(std::min(f.uploadBudgetBytes, MeshUploadBudget::HARD_BACKLOG_BYTES));
         cur.uploadBytes = static_cast<double>(f.meshUploadBytes);
         cur.chunkDrawCalls = f.opaqueDrawCalls + f.waterDrawCalls;
         cur.tris = f.opaqueTriangles + f.waterTriangles;
@@ -945,13 +942,9 @@ struct WebBenchRun {
         return "chunks=" + std::to_string(cm.chunks.size()) + " pendingGen=" + std::to_string(q.pendingGen) +
                " genResults=" + std::to_string(q.genResults) + " meshRequests=" + std::to_string(q.meshRequests) +
                " meshResults=" + std::to_string(q.meshResults) + " pendingMeshes=" + std::to_string(q.pendingMeshes) +
-               " inFlight=" + std::to_string(q.inFlight) +
-               " backlogMB=" + mbStr(static_cast<size_t>(std::max(0LL, g_uploadBudget.backlog))) +
-               " throttle=" + (g_uploadBudget.throttle ? "1" : "0") + " loadDone=" + (cm.initialLoadDone() ? "1" : "0") +
-               " sectionsMB=" + mbStr(mb.sections) + " skyLightMB=" + mbStr(mb.skyLight) +
+               " inFlight=" + std::to_string(q.inFlight) + " sectionsMB=" + mbStr(mb.sections) + " skyLightMB=" + mbStr(mb.skyLight) +
                " waterMB=" + mbStr(mb.waterLevels) + " meshCacheMB=" + mbStr(mb.meshCache) +
-               " pendingMeshMB=" + mbStr(mb.pendingMesh) + " heapMB=" + std::to_string(webbenchHeapMB()) +
-               " legacyUploads=" + (g_legacyMeshUploads ? "1" : "0");
+               " pendingMeshMB=" + mbStr(mb.pendingMesh) + " heapMB=" + std::to_string(webbenchHeapMB());
     }
 
     std::string config(int rd) const {
@@ -1560,7 +1553,6 @@ int main(int argc, char* argv[]) {
                 if (o.fancyLeaves >= 0) gameSettings.fancyLeaves = o.fancyLeaves != 0;
                 if (o.greedy >= 0) gameSettings.greedyMeshing = o.greedy != 0;
                 if (o.caveCulling >= 0) gameSettings.caveCulling = o.caveCulling != 0;
-                if (o.legacyUploads >= 0) g_legacyMeshUploads = o.legacyUploads != 0;
                 applySettings();
                 switchToWorld("_webbench", o.seed, "_webbench", GameMode::Creative);
                 w->mobManager->setSpawningEnabled(false);

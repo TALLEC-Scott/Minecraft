@@ -274,8 +274,6 @@ int World::render(const Shader& shaderProgram, glm::mat4 viewProjection, glm::ve
                   double time) const {
     ZoneScopedN("World::render");
     g_frame.meshBuildBudget = 4; // reset per frame
-    g_uploadBudget.refill();
-    g_frame.uploadBudgetBytes = g_uploadBudget.frameBudget();
     double benchT = benchNowMs();
     // Adds the time since the previous call to `acc` (bench harness zones).
     auto benchLap = [&benchT](double& acc) {

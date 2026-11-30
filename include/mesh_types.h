@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include "block_layers.h"
@@ -129,52 +128,4 @@ struct MeshData {
                                                   secvis::CONN_ALL, secvis::CONN_ALL, secvis::CONN_ALL,
                                                   secvis::CONN_ALL, secvis::CONN_ALL};
     bool ready = false;
-
-    // Upload form, filled by packIndices16 (worker thread, or before a
-    // main-thread upload): opaque + cross indices back to back, and the
-    // water indices, as uint16 when the vertex count allows (half the index
-    // bytes of uint32). When 16-bit, the uint32 vectors are released.
-    std::vector<uint16_t> solidIdx16;
-    std::vector<uint16_t> waterIdx16;
-    bool solid16 = false, water16 = false;
-    uint32_t opaqueCount = 0, crossCount = 0, waterCount = 0;
-    bool packed = false;
-
-    // Index and vertex bytes the GL upload sends.
-    size_t uploadBytes() const {
-        size_t solid = solid16 ? solidIdx16.size() * sizeof(uint16_t)
-                               : (opaqueIdx.size() + crossIdx.size()) * sizeof(unsigned int);
-        size_t water = water16 ? waterIdx16.size() * sizeof(uint16_t) : waterIdx.size() * sizeof(unsigned int);
-        return verts.size() + waterVerts.size() + solid + water;
-    }
 };
-
-// Indices are < vertex count, so 16-bit works up to 65536 vertices.
-constexpr size_t MAX_VERTS_16BIT_INDEX = 65536;
-
-// allow16 = false keeps 32-bit indices (only fills the counts).
-inline void packIndices16(MeshData& m, bool allow16 = true) {
-    if (m.packed) return;
-    m.opaqueCount = static_cast<uint32_t>(m.opaqueIdx.size());
-    m.crossCount = static_cast<uint32_t>(m.crossIdx.size());
-    m.waterCount = static_cast<uint32_t>(m.waterIdx.size());
-    m.solid16 = allow16 && m.verts.size() / sizeof(PackedVertex) <= MAX_VERTS_16BIT_INDEX;
-    if (m.solid16) {
-        m.solidIdx16.resize(m.opaqueIdx.size() + m.crossIdx.size());
-        std::transform(m.opaqueIdx.begin(), m.opaqueIdx.end(), m.solidIdx16.begin(),
-                       [](unsigned int i) { return static_cast<uint16_t>(i); });
-        std::transform(m.crossIdx.begin(), m.crossIdx.end(),
-                       m.solidIdx16.begin() + static_cast<std::ptrdiff_t>(m.opaqueIdx.size()),
-                       [](unsigned int i) { return static_cast<uint16_t>(i); });
-        m.opaqueIdx = {};
-        m.crossIdx = {};
-    }
-    m.water16 = allow16 && m.waterVerts.size() / sizeof(WaterVertex) <= MAX_VERTS_16BIT_INDEX;
-    if (m.water16) {
-        m.waterIdx16.resize(m.waterIdx.size());
-        std::transform(m.waterIdx.begin(), m.waterIdx.end(), m.waterIdx16.begin(),
-                       [](unsigned int i) { return static_cast<uint16_t>(i); });
-        m.waterIdx = {};
-    }
-    m.packed = true;
-}

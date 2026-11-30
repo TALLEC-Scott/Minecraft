@@ -66,9 +66,6 @@ class ChunkManager {
         size_t inFlight = 0;      // chunks with a mesh job queued or running
     };
     StreamStats streamStats();
-    // Latched once every chunk of the first render-distance box has been
-    // generated and integrated: the upload budget only throttles after it.
-    bool initialLoadDone() const { return loadDone; }
 
   private:
     int renderDistance;
@@ -129,13 +126,6 @@ class ChunkManager {
     // Render-distance box from the last update() call. Used to early-out
     // loadChunks/unloadChunks when the player hasn't crossed a chunk
     // boundary. Available on both desktop and web builds.
-    // Upload smoothing state (upload_budget.h): throttle only once the first
-    // load is done and while the camera moves.
-    bool loadDone = false;
-    glm::vec3 lastCameraPos{0.0f};
-    int framesSinceMove = 1 << 20;
-    void updateUploadThrottle(glm::vec3 cameraPosition);
-
     glm::ivec2 currentMin{INT_MIN, INT_MIN};
     glm::ivec2 currentMax{INT_MIN, INT_MIN};
 };

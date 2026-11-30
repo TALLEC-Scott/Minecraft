@@ -21,7 +21,6 @@
 #include "sparse_skylight.h"
 #include "TerrainGenerator.h"
 #include "biome_tint.h"
-#include "upload_budget.h"
 
 static constexpr int NUM_SECTIONS = CHUNK_HEIGHT / 16;
 
@@ -71,15 +70,6 @@ void computeSkyLightData(Cube* blocks, uint8_t* skyLight, int maxSolidY);
 // computeBlockLightData moved to light_propagation.h so the tests (which
 // can't link the GL-dependent chunk.cpp) can call it via the test target.
 
-// Chunk mesh upload budget (upload_budget.h): web only, desktop drivers
-// absorb upload bursts.
-#ifdef __EMSCRIPTEN__
-constexpr long long MESH_UPLOAD_BUDGET_BYTES = 256LL * 1024;
-#else
-constexpr long long MESH_UPLOAD_BUDGET_BYTES = MeshUploadBudget::UNLIMITED;
-#endif
-inline MeshUploadBudget g_uploadBudget{MESH_UPLOAD_BUDGET_BYTES};
-
 class Chunk {
   public:
     Chunk() {
@@ -110,7 +100,6 @@ class Chunk {
         std::memcpy(sectionConn, other.sectionConn, sizeof(sectionConn));
         std::memcpy(sectionRanges, other.sectionRanges, sizeof(sectionRanges));
         visibleSections = other.visibleSections;
-        copyGpuLayout(other);
         other.chunkVAO = other.chunkVBO = other.chunkEBO = 0;
         other.waterVAO = other.waterVBO = other.waterEBO = 0;
     }
@@ -152,7 +141,6 @@ class Chunk {
             std::memcpy(sectionRanges, other.sectionRanges, sizeof(sectionRanges));
             visibleSections = other.visibleSections;
             torchCellsDirty = true;
-            copyGpuLayout(other);
 
             other.chunkVAO = other.chunkVBO = other.chunkEBO = 0;
             other.waterVAO = other.waterVBO = other.waterEBO = 0;
@@ -347,7 +335,6 @@ class Chunk {
     // their ~hundreds-of-KB mesh data would sit in CPU memory forever).
     int framesSinceRender = 0;
     bool hasPendingMesh() const { return pendingMesh.ready; }
-    size_t pendingUploadBytes() const { return pendingMesh.ready ? pendingMesh.uploadBytes() : 0; }
     // Per-section dirty bitmask: bit i is set when section i needs a
     // mesh rebuild. Starts 0xFF (all dirty) so the initial full build
     // happens. Cleared to 0 after uploadMesh. Block edits set only the
@@ -392,20 +379,6 @@ class Chunk {
     GLuint waterVBO = 0;
     GLuint waterEBO = 0;
     int waterIndexCount = 0;
-    // Element type of each EBO (uint16 when the mesh's vertex count allows,
-    // packIndices16) and the allocated size of each buffer, so a re-mesh that
-    // fits is written with glBufferSubData instead of reallocating.
-    GLenum solidIdxType = GL_UNSIGNED_INT;
-    GLenum waterIdxType = GL_UNSIGNED_INT;
-    GLsizeiptr chunkVBOCap = 0, chunkEBOCap = 0, waterVBOCap = 0, waterEBOCap = 0;
-    void copyGpuLayout(const Chunk& o) {
-        solidIdxType = o.solidIdxType;
-        waterIdxType = o.waterIdxType;
-        chunkVBOCap = o.chunkVBOCap;
-        chunkEBOCap = o.chunkEBOCap;
-        waterVBOCap = o.waterVBOCap;
-        waterEBOCap = o.waterEBOCap;
-    }
     MeshData pendingMesh;
     std::vector<glm::ivec3> torchCellCache;
     bool torchCellsDirty = true;
