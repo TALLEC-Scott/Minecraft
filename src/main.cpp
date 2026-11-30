@@ -689,11 +689,13 @@ int main(int argc, char* argv[]) {
     bool stressWater = false;
     bool benchMobs = false; // --bench-mobs: spawn pigs along the measured path
     unsigned int worldSeed = 0;
-    int benchMeasureFrames = 600; // --bench-frames N: longer samples at high fps
+    double benchMeasureSeconds = 20.0; // --bench-seconds S: length of the measured flight
     // --bench-at X,Z[,Y]: start the benchmark camera there (default 15,15 at
-    // y 90) to measure a given biome; the measured sprint still heads +X.
+    // y 110, above the tree tops) to measure a given biome; the measured
+    // flight still heads +X.
+    constexpr float BENCH_DEFAULT_Y = 110.0f;
     bool benchAtSet = false;
-    glm::vec3 benchAt(15.0f, 90.0f, 15.0f);
+    glm::vec3 benchAt(15.0f, BENCH_DEFAULT_Y, 15.0f);
     // Benchmarks pin the mesher options instead of reading settings.txt, so
     // runs are reproducible; defaults match a fresh install.
     bool benchGreedy = GameSettings{}.greedyMeshing;
@@ -734,9 +736,9 @@ int main(int argc, char* argv[]) {
         else if (arg == "--seed") {
             if (!intArg(i, 0, UINT_MAX, v)) return 1;
             worldSeed = static_cast<unsigned int>(v);
-        } else if (arg == "--bench-frames") {
-            if (!intArg(i, 1, 10'000'000, v)) return 1;
-            benchMeasureFrames = static_cast<int>(v);
+        } else if (arg == "--bench-seconds") {
+            if (!intArg(i, 1, 3600, v)) return 1;
+            benchMeasureSeconds = static_cast<double>(v);
         } else if (arg == "--greedy") {
             if (!intArg(i, 0, 1, v)) return 1;
             benchGreedy = v != 0;
@@ -748,7 +750,7 @@ int main(int argc, char* argv[]) {
             }
             ++i;
         } else if (arg == "--bench-at") {
-            float bx = 0, bz = 0, by = 90.0f;
+            float bx = 0, bz = 0, by = BENCH_DEFAULT_Y;
             char tail = 0;
             const int n = i + 1 < argc ? std::sscanf(argv[i + 1], "%f,%f,%f%c", &bx, &bz, &by, &tail) : 0;
             if (n != 2 && n != 3) {
@@ -1758,7 +1760,9 @@ int main(int argc, char* argv[]) {
         // Benchmark mode: fixed camera, warm-up + measured frames, write results to file
         if (benchmarkMode) {
             constexpr int WARMUP_FRAMES = 600;
-            const int MEASURE_FRAMES = benchMeasureFrames;
+            const double MEASURE_SECONDS = benchMeasureSeconds;
+            double measureStart = -1.0; // glfwGetTime() at the first measured frame
+            double lastMeasuredT = 0.0;
             const std::string& label = benchLabel;
 
             Profiler profiler;
@@ -1775,8 +1779,16 @@ int main(int argc, char* argv[]) {
             int holdFrames = 0; // frames spent holding at the end of warmup
             const double warmupStart = glfwGetTime();
 
-            while (!glfwWindowShouldClose(window) && frame < WARMUP_FRAMES + MEASURE_FRAMES) {
+            while (!glfwWindowShouldClose(window)) {
                 bool measuring = (frame >= WARMUP_FRAMES);
+                if (measuring) {
+                    double nowT = glfwGetTime();
+                    if (measureStart < 0.0) {
+                        measureStart = nowT;
+                        lastMeasuredT = nowT;
+                    }
+                    if (nowT - measureStart >= MEASURE_SECONDS) break;
+                }
                 if (measuring) profiler.beginFrame();
 
                 // Stress-water injection: right at the warmup→measure boundary,
@@ -1829,19 +1841,37 @@ int main(int argc, char* argv[]) {
                     // Stay put looking down at the flood
                     player.getCamera().changeDirection(glm::vec3(0.3f, -0.6f, 0.0f));
                 } else {
-                    // Phase 2 (measured): move forward at fixed sprint speed
+                    // Phase 2 (measured): fly forward in real time at the
+                    // normal (not sprinting) flying speed, 4.5 * SPEED = 27
+                    // blocks/s, for MEASURE_SECONDS, ~540 blocks at 20 s.
+                    // That runs past the box loaded during warmup, so chunks
+                    // stream in as they do in play, at the same rate on any
+                    // machine (a faster one just draws more frames).
+                    double nowT = glfwGetTime();
+                    player.getCamera().setDeltaTime(static_cast<float>(nowT - lastMeasuredT));
+                    lastMeasuredT = nowT;
                     player.getCamera().changeDirection(glm::vec3(1.0f, 0.0f, 0.0f));
-                    player.getCamera().setSpeed(3 * SPEED); // fixed benchmark speed
+                    player.getCamera().resetSpeed(); // normal walk / fly speed
                     player.getCamera().forward();
                 }
 
-                glm::vec3 benchSky = getSkyColor(0.0f);
+                // Midday: the noon sky colour and the sun straight overhead,
+                // as in-game at daycycle::NOON.
+                const float benchSunAngle = static_cast<float>(daycycle::NOON);
+                glm::vec3 benchSky = getSkyColor(benchSunAngle);
                 glClearColor(benchSky.r, benchSky.g, benchSky.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 shaderProgram.use();
 
-                glm::vec3 lightPos((CHUNK_SIZE * RENDER_DISTANCE) / 2, 1000.0f, 0.0f);
-                glm::vec3 sunDir = glm::normalize(lightPos);
+                glm::vec3 sunDir(std::cos(benchSunAngle), std::sin(benchSunAngle), 0.0f);
+                // Uniforms the game loop sets that the chunk shader needs:
+                // entityColor multiplies every texel (0 = black terrain),
+                // fancyLeaves picks cut-out vs filled leaves, time drives
+                // water and leaf animation.
+                shaderProgram.setVec3("entityColor", glm::vec3(1.0f));
+                shaderProgram.setFloat("entityTint", 1.0f);
+                shaderProgram.setInt("fancyLeaves", g_fancyLeaves ? 1 : 0);
+                shaderProgram.setFloat("time", static_cast<float>(glfwGetTime()));
                 shaderProgram.setVec3("sunDir", sunDir);
                 shaderProgram.setVec3("lightColor", lightColor);
                 shaderProgram.setMat4("projection", projection);
@@ -1918,7 +1948,7 @@ int main(int argc, char* argv[]) {
                 frame++;
             }
 
-            profiler.writeLegacyResults(MEASURE_FRAMES);
+            profiler.writeLegacyResults(frame - WARMUP_FRAMES);
             profiler.report(label);
             profiler.destroy();
 
