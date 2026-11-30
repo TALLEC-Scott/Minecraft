@@ -28,7 +28,7 @@ more than three times longer.
 | <img src="../../assets/Textures/wood_top.png" width="16"> | Wood | 9 | 2 | axe | 3 s | 1.5 s | 0.75 s | Wood | solid |
 | <img src="../../assets/Textures/leaves.png" width="16"> | Leaves | 10 | 0.2 | any | 0.3 s | 0.3 s | 0.3 s | Apple (1 in 200) | see-through |
 | <img src="../../assets/Textures/snow.png" width="16"> | Snow | 11 | 0.2 | shovel | 0.3 s | 0.15 s | 0.1 s | Snow | solid |
-| <img src="../../assets/Textures/gravel.png" width="16"> | Gravel | 12 | 0.6 | shovel | 0.9 s | 0.45 s | 0.25 s | Gravel | solid |
+| <img src="../../assets/Textures/gravel.png" width="16"> | Gravel | 12 | 0.6 | shovel | 0.9 s | 0.45 s | 0.25 s | Gravel, Flint (1 in 200) | solid |
 | <img src="../../assets/Textures/cactus_top.png" width="16"> | Cactus | 13 | 0.4 | any | 0.6 s | 0.6 s | 0.6 s | Cactus | solid |
 | <img src="../../assets/Textures/tnt_top.png" width="16"> | TNT | 14 | 0 | any | instant | instant | instant | TNT | solid |
 | <img src="../../assets/Textures/tall_grass.png" width="16"> | Tall Grass | 15 | 0 | any | instant | instant | instant | nothing | plant |
@@ -72,6 +72,7 @@ more than three times longer.
 | <img src="../../assets/Textures/large_fern_top.png" width="16"> | Large Fern | 53 | 0 | any | instant | instant | instant | nothing | plant |
 | <img src="../../assets/Textures/large_fern_top.png" width="16"> | Large Fern | 54 | 0 | any | instant | instant | instant | nothing | plant |
 | <img src="../../assets/Textures/snow.png" width="16"> | Snow Layer | 55 | 0.1 | shovel | 0.15 s | 0.1 s | instant | nothing | plant |
+| <img src="../../assets/Textures/fire_0.png" width="16"> | Fire | 56 | 0 | any | instant | instant | instant | nothing | plant, light 15 |
 
 ## Tools and weapons
 
@@ -116,6 +117,8 @@ Hold right click for 1.6 s to eat (only when not full). Food points are half dru
 | <img src="../../assets/Textures/items/coal.png" width="16"> | Coal | 258 | 64 |
 | <img src="../../assets/Textures/items/iron_ingot.png" width="16"> | Iron Ingot | 272 | 64 |
 | <img src="../../assets/Textures/items/diamond.png" width="16"> | Diamond | 273 | 64 |
+| <img src="../../assets/Textures/items/flint.png" width="16"> | Flint | 281 | 64 |
+| <img src="../../assets/Textures/items/flint_and_steel.png" width="16"> | Flint and Steel | 282 | 1 |
 
 ## Crafting
 
@@ -133,6 +136,7 @@ larger ones need a crafting table.
 | Torch ×4 | Coal<br>Stick | inventory |
 | Crafting Table | Oak Planks · Oak Planks<br>Oak Planks · Oak Planks | inventory |
 | Sandstone | Sand · Sand<br>Sand · Sand | inventory |
+| Flint and Steel | Iron Ingot · Flint | inventory |
 | Wooden Pickaxe | Oak Planks · Oak Planks · Oak Planks<br>— · Stick · —<br>— · Stick · — | crafting table |
 | Wooden Axe | Oak Planks · Oak Planks<br>Oak Planks · Stick<br>— · Stick | crafting table |
 | Wooden Shovel | Oak Planks<br>Stick<br>Stick | crafting table |
