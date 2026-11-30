@@ -79,12 +79,18 @@ void freezeCell(const FeatureSite& s) {
                 s.replace(di, y, dk, ICE);
 }
 
-// Flat, open snow around the site (±1), so a feature sits on level ground.
+// Tundra ground: grass under a snow layer (terrain_fill's snow cover), or
+// snow blocks on the high caps.
+bool snowyGround(block_type t) {
+    return t == GRASS || t == SNOW;
+}
+
+// Flat, open ground around the site (±1), so a feature sits on level ground.
 bool flatSnow(const FeatureSite& s) {
-    if (s.ground != SNOW || s.surface <= s.seaLevel + 1) return false;
+    if (!snowyGround(s.ground) || s.surface <= s.seaLevel + 1) return false;
     for (int di = -1; di <= 1; di++)
         for (int dk = -1; dk <= 1; dk++) {
-            if (s.atNear(di, s.surface, dk) != SNOW) return false;
+            if (!snowyGround(s.atNear(di, s.surface, dk))) return false;
             if (s.atNear(di, s.surface + 1, dk) != AIR) return false;
         }
     return true;
@@ -139,21 +145,22 @@ void decorate(const FeatureSite& s) {
     }
 }
 
-// No plants poke through the snow; a bare grass column (rare) gets the
-// cold climate's grass, which fades to nothing toward the snow line.
-block_type groundCover(const biomegen::GroundSite& g) {
-    return g.ground == GRASS ? biomegen::climateGrass(g) : AIR;
+// No plants poke through the snow.
+block_type groundCover(const biomegen::GroundSite&) {
+    return AIR;
 }
 
 } // namespace
 
 const BiomeDef TUNDRA_DEF = {
     "Tundra",
-    SNOW, DIRT, GRAVEL,
+    // Grass under a snow layer, as in Minecraft's snowy plains (the snow
+    // cover pass in terrain_fill.cpp lays it); high caps stay snow blocks.
+    GRASS, DIRT, GRAVEL,
     0.20f, &growTree,
     &decorate,
     &groundCover,
-    // Hardly any grass shows here (it's all snow), but the colours blend
+    // Grass shows only under trees and on step sides, but the colours blend
     // ~4 blocks into the neighbours: a colder, paler take on taiga's
     // blue-green (0.84, 0.90, 1.50), so grass mutes toward the snow line.
     {0.80f, 0.88f, 1.60f}, // grass tint

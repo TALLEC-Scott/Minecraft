@@ -253,6 +253,8 @@ inline const char* itemName(ItemId id) {
     case LARGE_FERN:
     case LARGE_FERN_TOP:
         return "Large Fern";
+    case SNOW_LAYER:
+        return "Snow Layer";
     default:
         return "?";
     }

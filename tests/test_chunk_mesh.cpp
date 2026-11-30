@@ -747,6 +747,75 @@ TEST(ChunkMesh, VineQuadsAreTwoSided) {
     for (unsigned int i : m.crossIdx) EXPECT_EQ(opaqueVert(m, i).ao, CROSS_QUAD_AO);
 }
 
+// --- Snow layers (snow_layer.h): a box in the plants' pass, lowered by vert.shd ---
+
+TEST(ChunkMesh, SnowLayerEmitsTopAndOpenSides) {
+    MeshInputs in;
+    in.setBlock(8, 39, 8, STONE);
+    in.setBlock(8, 40, 8, SNOW_LAYER);
+    MeshData m = in.build();
+    ASSERT_EQ(m.crossIdx.size(), 5u * 6u) << "top + four sides, no bottom";
+    std::set<int> normals;
+    for (unsigned int i : m.crossIdx) {
+        EXPECT_EQ(opaqueVert(m, i).texLayer, block_layers::SNOW_LAYER_LAYER) << "vert.shd lowers this layer";
+        normals.insert(opaqueVert(m, i).normalIdx);
+    }
+    EXPECT_EQ(normals, (std::set<int>{0, 1, 2, 3, 4}));
+}
+
+TEST(ChunkMesh, SnowLayerSidesHideAgainstSnowAndSolidBlocks) {
+    MeshInputs in;
+    in.setBlock(8, 40, 8, SNOW_LAYER);
+    in.setBlock(9, 40, 8, SNOW_LAYER); // +X: one flat sheet with its neighbour
+    in.setBlock(8, 40, 9, STONE);      // +Z: against a wall
+    MeshData m = in.build();
+    // (8,40,8): top, -Z, -X. (9,40,8): top, +Z, -Z, +X. Stone: its own faces.
+    EXPECT_EQ(m.crossIdx.size(), (3u + 4u) * 6u);
+}
+
+TEST(ChunkMesh, SnowLayerTopIsShadedAtTheFootOfAWall) {
+    MeshInputs in;
+    in.setBlock(8, 39, 8, STONE);
+    in.setBlock(8, 40, 8, SNOW_LAYER);
+    in.setBlock(9, 40, 8, STONE); // a wall at +X, level with the layer
+    MeshData m = in.build();
+    int darkWallSide = 0, openFarSide = 0;
+    for (unsigned int i : m.crossIdx) {
+        const PackedVertex& v = opaqueVert(m, i);
+        if (v.normalIdx != 4) continue;
+        const int ao = v.ao & 3;
+        if (v.px > 2 * 8) darkWallSide += ao < 3; // +X corners, against the wall
+        else openFarSide += ao == 3;
+    }
+    EXPECT_GT(darkWallSide, 0) << "soft shadow against the wall";
+    EXPECT_GT(openFarSide, 0) << "open ground stays bright";
+}
+
+TEST(ChunkMesh, GrassUnderSnowHasSnowySides) {
+    for (bool greedy : {false, true}) {
+        GreedyGuard g(greedy);
+        MeshInputs in;
+        in.setBlock(4, 40, 4, GRASS);
+        in.setBlock(4, 41, 4, SNOW_LAYER);
+        in.setBlock(5, 40, 4, GRASS); // its +X neighbour, bare: plain grass sides
+        MeshData m = in.build();
+        int snowy = 0, plain = 0;
+        for (size_t i = 0; i < m.verts.size() / sizeof(PackedVertex); ++i) {
+            const PackedVertex& v = opaqueVert(m, i);
+            if (v.normalIdx > 3) continue;
+            if (v.texLayer == block_layers::GRASS_SNOW_SIDE_LAYER) {
+                snowy++;
+                EXPECT_LT(v.px, 2 * 5) << "only the snowed block's sides";
+            } else if (v.texLayer == block_layers::GRASS_SIDE_LAYER) {
+                plain++;
+                EXPECT_GT(v.px, 2 * 4) << "only the bare block's sides";
+            }
+        }
+        EXPECT_EQ(snowy, 3 * 4) << "three open sides (the fourth touches the other grass), greedy=" << greedy;
+        EXPECT_EQ(plain, 3 * 4) << "greedy=" << greedy;
+    }
+}
+
 // --- Fancy leaves: only faces against opaque blocks are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
 
 namespace {

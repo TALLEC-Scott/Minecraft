@@ -70,6 +70,7 @@
 #include "held_item_model.h"
 #include "held_item_pose.h"
 #include "held_light.h"
+#include "snow_layer.h"
 #include "torch.h"
 #include "torch_model.h"
 #include "day_cycle.h"
@@ -350,7 +351,8 @@ static const char* heldSpritePath(ItemId id, bool& upright) {
     upright = false;
     if (const char* icon = itemIconPath(id)) return icon;
     block_type bt = itemBlock(id);
-    if (bt == AIR || bt == TORCH || !hasFlag(bt, BF_CROSS)) return nullptr;
+    // Snow layers are held as a block, not a flat sprite.
+    if (bt == AIR || bt == TORCH || bt == SNOW_LAYER || !hasFlag(bt, BF_CROSS)) return nullptr;
     upright = true;
     return TextureArray::layerPath(TextureArray::layerForType(bt));
 }
@@ -2812,9 +2814,11 @@ int main(int argc, char* argv[]) {
                     hlVerts[vi++] = (float)TextureArray::CLOUD_LAYER; // white
                     hlVerts[vi++] = 1;                                // ao
                 };
-                // 8 corners
+                // 8 corners; a snow layer's box is only its slab.
+                const Cube* hb = w->getBlock(highlightBlock.x, highlightBlock.y, highlightBlock.z);
+                float top = (hb && hb->getType() == SNOW_LAYER) ? y - 0.5f + snow_layer::HEIGHT + (e - 0.5f) : y + e;
                 float cx[8] = {x - e, x - e, x + e, x + e, x - e, x - e, x + e, x + e};
-                float cy[8] = {y - e, y + e, y + e, y - e, y - e, y + e, y + e, y - e};
+                float cy[8] = {y - e, top, top, y - e, y - e, top, top, y - e};
                 float cz[8] = {z - e, z - e, z - e, z - e, z + e, z + e, z + e, z + e};
                 // 12 edges: bottom(0-1,1-2,2-3,3-0), top(4-5,5-6,6-7,7-4), verticals(0-4,1-5,2-6,3-7)
                 int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},

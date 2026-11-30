@@ -80,12 +80,16 @@ constexpr int DOUBLE_TALL_GRASS_TOP_LAYER = DOUBLE_TALL_GRASS_BOTTOM_LAYER + 1;
 constexpr int LARGE_FERN_BOTTOM_LAYER = DOUBLE_TALL_GRASS_TOP_LAYER + 1;
 constexpr int LARGE_FERN_TOP_LAYER = LARGE_FERN_BOTTOM_LAYER + 1;
 constexpr int CACTUS_TOP_LAYER = LARGE_FERN_TOP_LAYER + 1; // top and bottom faces of CACTUS
-constexpr int NUM_LAYERS = CACTUS_TOP_LAYER + 1;
+constexpr int SNOW_LAYER_LAYER = CACTUS_TOP_LAYER + 1;     // 83: snow texture; vert.shd lowers it (snow_layer.h)
+// Side of a grass block under snow (snow_layer.h snowySide): white fringe.
+constexpr int GRASS_SNOW_SIDE_LAYER = SNOW_LAYER_LAYER + 1; // 84
+constexpr int NUM_LAYERS = GRASS_SNOW_SIDE_LAYER + 1;
 // The shaders hard-code these; keep frag.shd / vert.shd in step if they move.
 static_assert(SPRUCE_LEAVES_LAYER == 47 && BIRCH_LEAVES_LAYER == 50 && FERN_LAYER == 51 && ACACIA_LEAVES_LAYER == 67 &&
               RED_AUTUMN_LEAVES_LAYER == 71 && ORANGE_AUTUMN_LEAVES_LAYER == 72 && JUNGLE_LEAVES_LAYER == 76 &&
               VINE_LAYER == 77);
 static_assert(DOUBLE_TALL_GRASS_BOTTOM_LAYER == 78 && LARGE_FERN_TOP_LAYER == 81, "shaders: two-block plants 78..81");
+static_assert(SNOW_LAYER_LAYER == 83, "shaders: snow layer slab and tint");
 
 // Face-aware: grass uses different textures per face (top=grass,
 // bottom=dirt, sides=grass_side). Wood is top/bottom vs sides. Other
@@ -175,6 +179,8 @@ inline int layerForFace(block_type t, int face) {
     if (t == DOUBLE_TALL_GRASS_TOP) return DOUBLE_TALL_GRASS_TOP_LAYER;
     if (t == LARGE_FERN) return face == 4 ? LARGE_FERN_TOP_LAYER : LARGE_FERN_BOTTOM_LAYER;
     if (t == LARGE_FERN_TOP) return LARGE_FERN_TOP_LAYER;
+    // block_type::, not this namespace's SNOW_LAYER (the snow block's layer, 13).
+    if (t == block_type::SNOW_LAYER) return SNOW_LAYER_LAYER;
     return static_cast<int>(t);
 }
 
@@ -218,6 +224,8 @@ inline int layerForType(block_type t) {
     // Held / dropped sprite of a two-block plant: its top half.
     if (t == DOUBLE_TALL_GRASS || t == DOUBLE_TALL_GRASS_TOP) return DOUBLE_TALL_GRASS_TOP_LAYER;
     if (t == LARGE_FERN || t == LARGE_FERN_TOP) return LARGE_FERN_TOP_LAYER;
+    // block_type::, not this namespace's SNOW_LAYER (the snow block's layer, 13).
+    if (t == block_type::SNOW_LAYER) return SNOW_LAYER_LAYER;
     return static_cast<int>(t);
 }
 

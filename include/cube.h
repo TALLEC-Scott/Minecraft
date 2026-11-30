@@ -89,11 +89,12 @@ enum block_type : uint8_t {
     DOUBLE_TALL_GRASS,
     DOUBLE_TALL_GRASS_TOP,
     LARGE_FERN,
-    LARGE_FERN_TOP
+    LARGE_FERN_TOP,
+    SNOW_LAYER // 2/16-block slab of snow on top of a block (snow_layer.h)
 };
-// Number of block_type values; keep LARGE_FERN_TOP (the last one) in sync.
+// Number of block_type values; keep SNOW_LAYER (the last one) in sync.
 // Values are saved in chunk files and level.dat: append only.
-inline constexpr int BLOCK_TYPE_COUNT = static_cast<int>(LARGE_FERN_TOP) + 1;
+inline constexpr int BLOCK_TYPE_COUNT = static_cast<int>(SNOW_LAYER) + 1;
 
 // Values index tables (BIOME_DEFS in biome.cpp, mob spawn masks). Not saved
 // (recomputed from the seed), so they may be reordered. One BiomeDef each.
@@ -217,6 +218,8 @@ inline uint32_t getBlockFlags(block_type t) {
         /* DOUBLE_TALL_GRASS_TOP */ BF_TRANSPARENT | BF_CROSS,
         /* LARGE_FERN            */ BF_TRANSPARENT | BF_CROSS,
         /* LARGE_FERN_TOP        */ BF_TRANSPARENT | BF_CROSS,
+        // Meshed in the plants' pass, walk-through (snow_layer.h).
+        /* SNOW_LAYER            */ BF_TRANSPARENT | BF_CROSS,
     };
     // clang-format on
     int idx = static_cast<int>(t);
@@ -323,6 +326,7 @@ inline StepSound getStepSound(block_type t) {
         /* DOUBLE_TALL_GRASS_TOP */ STEP_GRASS,
         /* LARGE_FERN            */ STEP_GRASS,
         /* LARGE_FERN_TOP        */ STEP_GRASS,
+        /* SNOW_LAYER            */ STEP_SNOW,
     };
     // clang-format on
     int idx = static_cast<int>(t);

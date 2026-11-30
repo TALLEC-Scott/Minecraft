@@ -4,6 +4,7 @@
 
 #include "chunk.h"
 #include "torch.h"
+#include "snow_layer.h"
 #include "vine.h"
 #include "light_data.h"
 #include "texture_array.h"
@@ -713,9 +714,17 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                                    (useFancyLeaves && (hasFlag(bt, BF_TRANSLUCENT) || hasFlag(nbType, BF_TRANSLUCENT)) &&
                                     fancyLeafFaceVisible(bt, nbType));
                         }
-                        int val = show ? (int)bt : -1;
+                        // Grass sides under snow get the snowy texture (snow_layer.h).
+                        bool snowy = false;
+                        if (show && bt == GRASS && f < 4) {
+                            Cube* up = getBlockCross(this, c[0], c[1] + 1, c[2], nx_neg, nx_pos, nz_neg, nz_pos);
+                            snowy = snow_layer::snowySide(bt, f, up ? up->getType() : AIR);
+                        }
+                        int val = show ? ((int)bt | (snowy ? snow_layer::SNOWY_SIDE_MASK_FLAG : 0)) : -1;
                         mask[u][v] = val;
-                        mkey[u][v] = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                        int key = (show && useGreedy) ? mergeKey(fd, c, bt) : -1;
+                        if (key != -1 && snowy) key |= snow_layer::SNOWY_SIDE_KEY_BIT;
+                        mkey[u][v] = key;
                         if (val != -1) anyFace = true;
                     }
                 }
@@ -730,6 +739,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             v++;
                             continue;
                         }
+                        const bool snowySide = (bt & snow_layer::SNOWY_SIDE_MASK_FLAG) != 0;
+                        bt &= ~snow_layer::SNOWY_SIDE_MASK_FLAG;
 
                         // Merge only faces with an identical key (mergeKey).
                         // Stop at v_end: rows past the section were never
@@ -747,7 +758,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             }
                         }
 
-                        float layer = (float)TextureArray::layerForFace((block_type)bt, f);
+                        float layer = snowySide ? (float)block_layers::GRASS_SNOW_SIDE_LAYER
+                                                : (float)TextureArray::layerForFace((block_type)bt, f);
                         float d_val = (float)d + fd.d_sign * 0.5f;
 
                         // Greedy merge must not cross section boundary along the v
@@ -1011,7 +1023,8 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                     float wx = (float)(x + chunkX * CHUNK_SIZE);
                     float wy = (float)y;
                     float wz = (float)z + chunkY * CHUNK_SIZE;
-                    auto emitPlane = [&](float p[4][3], uint8_t normalIdx) {
+                    // `aoVals`: per-corner AO (snow layer tops); null = full bright.
+                    auto emitPlane = [&](float p[4][3], uint8_t normalIdx, const uint8_t* aoVals = nullptr) {
                         size_t off = sm.verts.size();
                         sm.verts.resize(off + 4 * BYTES_PER_VERT);
                         PackedVertex* dst = reinterpret_cast<PackedVertex*>(&sm.verts[off]);
@@ -1024,19 +1037,45 @@ void Chunk::buildMeshData(const NeighborChunks& nc) {
                             dst->v = uv[vi][1];
                             dst->normalIdx = normalIdx;
                             dst->texLayer = (uint8_t)layer;
-                            dst->ao = CROSS_QUAD_AO;
+                            dst->ao = aoVals ? static_cast<uint8_t>(aoVals[vi] | AO_TWO_SIDED) : CROSS_QUAD_AO;
                             dst->packedLight = packedLight;
                             dst++;
                         }
                         unsigned int b = opaqueBase;
-                        sm.crossIdx.push_back(b);
-                        sm.crossIdx.push_back(b + 1);
-                        sm.crossIdx.push_back(b + 2);
-                        sm.crossIdx.push_back(b + 2);
-                        sm.crossIdx.push_back(b + 3);
-                        sm.crossIdx.push_back(b);
+                        // Split along the diagonal that keeps AO smooth.
+                        const bool flip = aoVals && aoVals[0] + aoVals[2] < aoVals[1] + aoVals[3];
+                        const unsigned int r = flip ? 1u : 0u;
+                        sm.crossIdx.push_back(b + r);
+                        sm.crossIdx.push_back(b + ((1 + r) & 3));
+                        sm.crossIdx.push_back(b + ((2 + r) & 3));
+                        sm.crossIdx.push_back(b + ((2 + r) & 3));
+                        sm.crossIdx.push_back(b + ((3 + r) & 3));
+                        sm.crossIdx.push_back(b + r);
                         opaqueBase += 4;
                     };
+                    if (bt == SNOW_LAYER) {
+                        // A box lowered to a 2/16 slab in vert.shd (snow_layer.h).
+                        for (int f = 0; f < snow_layer::FACE_COUNT; ++f) {
+                            if (f < 4) {
+                                Cube* nb = getBlockCross(this, x + snow_layer::NEIGHBOR[f][0], y,
+                                                         z + snow_layer::NEIGHBOR[f][2], nx_neg, nx_pos, nz_neg, nz_pos);
+                                if (!snow_layer::sideVisible(nb ? nb->getType() : STONE)) continue;
+                            }
+                            float quad[4][3];
+                            snow_layer::faceCorners(wx, wy, wz, f, quad);
+                            if (f == 4) {
+                                uint8_t aoVals[4];
+                                snow_layer::topCornerAO(
+                                    x, y, z,
+                                    [&](int i, int j, int k) { return j >= 0 && j < opaqueH && opaq[oIdx(i, j, k)]; },
+                                    aoVals);
+                                emitPlane(quad, 4, aoVals);
+                            } else {
+                                emitPlane(quad, static_cast<uint8_t>(f));
+                            }
+                        }
+                        continue;
+                    }
                     if (bt == VINE) {
                         // One flat quad per covered side (vine.h).
                         uint8_t sides = getWaterLevel(x, y, z);

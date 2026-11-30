@@ -16,6 +16,7 @@ modified versions of them, stay under CC BY-SA 4.0; the rest of the project is u
 | `sand.png` | `ITEMS/mcl_core/textures/default_sand.png` (unmodified) |
 | `gravel.png` | `ITEMS/mcl_core/textures/default_gravel.png` (unmodified) |
 | `snow.png` | `ITEMS/mcl_core/textures/default_snow.png` (unmodified) |
+| `grass_side_snowed.png` | `grass_side.png` above with its green fringe texels (green > red) replaced by `snow.png`'s texels at the same positions (side of a grass block under snow) |
 | `bedrock.png` | `ITEMS/mcl_core/textures/mcl_core_bedrock.png` (unmodified) |
 | `wood.png` | `ITEMS/mcl_core/textures/default_tree.png` (unmodified) |
 | `wood_top.png` | `ITEMS/mcl_core/textures/default_tree_top.png` (unmodified) |

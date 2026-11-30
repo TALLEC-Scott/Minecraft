@@ -74,6 +74,7 @@ inline BlockMining blockMining(block_type t) {
         /* DOUBLE_TALL_GRASS_TOP */ {0.0f, ToolKind::None, false},
         /* LARGE_FERN            */ {0.0f, ToolKind::None, false},
         /* LARGE_FERN_TOP        */ {0.0f, ToolKind::None, false},
+        /* SNOW_LAYER            */ {0.1f, ToolKind::Shovel, false},
     };
     // clang-format on
     static_assert(sizeof(table) / sizeof(table[0]) == BLOCK_TYPE_COUNT, "one row per block_type");
@@ -149,6 +150,7 @@ inline ItemDrop blockDrop(block_type t, ItemId held, float roll) {
     case LARGE_FERN:
     case LARGE_FERN_TOP:
     case ICE: // Minecraft: ice drops nothing without Silk Touch
+    case SNOW_LAYER: // Minecraft: a snowball with a shovel; no snowballs here
         return {};
     // 0..2 sticks, as in Minecraft (no shears to keep the bush itself).
     case DEAD_BUSH:

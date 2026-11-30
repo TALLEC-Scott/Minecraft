@@ -6,6 +6,7 @@
 #include "biome_tint.h"
 #include "terrain_density.h"
 #include "double_plant.h"
+#include "snow_layer.h"
 #include "vine.h"
 #include <cstdint>
 #include <cstdlib>
@@ -393,6 +394,26 @@ void fillChunkTerrain(TerrainGenerator& terrain, int chunkX, int chunkZ, Cube* b
                 continue;
             }
             blocks[blockIndex(i, c.height + 1, k)].setType(pick);
+        }
+    }
+
+    // Snow cover: in snowy columns (tundra, and snow caps anywhere) a snow
+    // layer lies on the topmost block, ground or tree top alike, as snow
+    // that fell from the sky would (snow_layer.h). Reads only this column,
+    // and canopies crossing a chunk border are written identically on both
+    // sides, so it matches across borders.
+    for (int i = 0; i < CHUNK_SIZE; i++) {
+        for (int k = 0; k < CHUNK_SIZE; k++) {
+            const Column& c = col(i, k);
+            if (c.biome != BIOME_TUNDRA && c.surface != SNOW) continue;
+            if (c.height < sea) continue; // under water (frozen rivers keep their ice bare)
+            // Down to the first block, not just c.height: 3D terrain can
+            // carve the column's nominal surface cell out.
+            int y = CHUNK_HEIGHT - 2;
+            while (y > 0 && blocks[blockIndex(i, y, k)].getType() == AIR) y--;
+            const block_type top = blocks[blockIndex(i, y, k)].getType();
+            if (!snow_layer::canRestOn(top) || blocks[blockIndex(i, y + 1, k)].getType() != AIR) continue;
+            blocks[blockIndex(i, y + 1, k)].setType(SNOW_LAYER);
         }
     }
 }

@@ -9,6 +9,7 @@
 #include "net/net_session.h"
 #include "particle_system.h"
 #include "torch.h"
+#include "snow_layer.h"
 #include "vine.h"
 #include "world.h"
 #include "ChunkManager.h"
@@ -661,7 +662,7 @@ void Player::update(World* world) {
         float interval = inWater ? STEP_INTERVAL * 3.0f : STEP_INTERVAL;
         if (distSinceStep >= interval) {
             distSinceStep = 0.0f;
-            playStepSound(inWater ? WATER : groundBlockType);
+            playStepSound(inWater ? WATER : snow_layer::stepSurface(groundBlockType, feetBlockType));
         }
     }
 

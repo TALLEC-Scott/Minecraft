@@ -91,6 +91,7 @@ class Inventory {
         ORANGE_AUTUMN_LEAVES,
         JUNGLE_LEAVES,
         SNOW,
+        SNOW_LAYER,
         ICE,
         CACTUS,
         FERN,
