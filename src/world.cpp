@@ -9,6 +9,7 @@
 #include "particle_system.h"
 #include "profiler.h"
 #include "tnt_entity.h"
+#include "snow_layer.h"
 #include "vine.h"
 #include "torch.h"
 #include "torch_model.h"
@@ -565,7 +566,15 @@ bool World::raycast(glm::vec3 origin, glm::vec3 direction, float maxDist, glm::i
                 int lx = worldToLocal(pos.x, chunkX);
                 int lz = worldToLocal(pos.z, chunkZ);
                 Cube* block = chunk->getBlock(lx, pos.y, lz);
-                if (block && block->getType() != AIR && !hasFlag(block->getType(), BF_LIQUID)) {
+                block_type bt = block ? block->getType() : AIR;
+                // A snow layer is hit only through its slab (snow_layer.h).
+                bool hit = bt != AIR && !hasFlag(bt, BF_LIQUID);
+                if (hit && bt == SNOW_LAYER) {
+                    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+                    const int c[3] = {pos.x, pos.y, pos.z};
+                    hit = snow_layer::rayHitsSlab(o, d, c, maxDist);
+                }
+                if (hit) {
                     hitPos = pos;
                     prevPos = prev;
                     return true;

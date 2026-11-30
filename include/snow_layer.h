@@ -12,6 +12,9 @@
 // and vert.shd lowers its top to SNOW_LAYER_HEIGHT and squeezes the side
 // texture to match (texture layer block_layers::SNOW_LAYER_LAYER).
 
+#include <algorithm>
+#include <utility>
+
 #include "cube.h"
 
 namespace snow_layer {
@@ -34,6 +37,37 @@ inline bool sideVisible(block_type neighbor) {
 // leaves, but not ice (Minecraft keeps it bare) or plants.
 inline bool canRestOn(block_type t) {
     return hasFlag(t, BF_SOLID) && t != ICE && t != CACTUS;
+}
+
+// The block whose step sound plays under the player: a snow layer in the
+// feet cell crunches over whatever it lies on.
+inline block_type stepSurface(block_type ground, block_type feet) {
+    return feet == SNOW_LAYER ? feet : ground;
+}
+
+// Does the ray origin + t * dir (t in [0, maxT]) cross the slab of a snow
+// layer in block `cell` (blocks are centred on integers)? Slab test against
+// [cell - 0.5, cell + 0.5] with the top at cell.y - 0.5 + HEIGHT.
+inline bool rayHitsSlab(const float origin[3], const float dir[3], const int cell[3], float maxT) {
+    float lo[3], hi[3];
+    for (int i = 0; i < 3; ++i) {
+        lo[i] = static_cast<float>(cell[i]) - 0.5f;
+        hi[i] = static_cast<float>(cell[i]) + 0.5f;
+    }
+    hi[1] = lo[1] + HEIGHT;
+    float t0 = 0.0f, t1 = maxT;
+    for (int i = 0; i < 3; ++i) {
+        if (dir[i] == 0.0f) {
+            if (origin[i] < lo[i] || origin[i] > hi[i]) return false;
+            continue;
+        }
+        float a = (lo[i] - origin[i]) / dir[i], b = (hi[i] - origin[i]) / dir[i];
+        if (a > b) std::swap(a, b);
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, b);
+        if (t0 > t1) return false;
+    }
+    return true;
 }
 
 // Corners of face `f` (above) of the block-sized box around the block

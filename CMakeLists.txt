@@ -330,6 +330,7 @@ else()
         tests/test_items.cpp
         tests/test_held_item_pose.cpp
         tests/test_audio_assets.cpp
+        tests/test_snow_layer.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp

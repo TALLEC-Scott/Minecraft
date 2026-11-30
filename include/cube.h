@@ -326,6 +326,7 @@ inline StepSound getStepSound(block_type t) {
         /* DOUBLE_TALL_GRASS_TOP */ STEP_GRASS,
         /* LARGE_FERN            */ STEP_GRASS,
         /* LARGE_FERN_TOP        */ STEP_GRASS,
+        /* SNOW_LAYER            */ STEP_SNOW,
     };
     // clang-format on
     int idx = static_cast<int>(t);
