@@ -246,10 +246,8 @@ class Chunk {
         // loop's Y range and never get meshed.
         if (t != AIR && y > maxSolidY) maxSolidY = y;
         markSectionDirty(sy);
-        // Two blocks deep: a face's visibility can depend on a block two
-        // away (fancyLeafFaceVisible, chunk_mesh.h).
-        if (y % 16 <= 1) markSectionDirty(sy - 1);
-        if (y % 16 >= 14) markSectionDirty(sy + 1);
+        if (y % 16 == 0) markSectionDirty(sy - 1);
+        if (y % 16 == 15) markSectionDirty(sy + 1);
     }
 
     // Decompress all sections into a flat Cube[] buffer (for BFS/mesh algorithms)

@@ -747,7 +747,7 @@ TEST(ChunkMesh, VineQuadsAreTwoSided) {
     for (unsigned int i : m.crossIdx) EXPECT_EQ(opaqueVert(m, i).ao, CROSS_QUAD_AO);
 }
 
-// --- Fancy leaves: hidden faces are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
+// --- Fancy leaves: only faces against opaque blocks are dropped (chunk_mesh.h fancyLeafFaceVisible) ---
 
 namespace {
 
@@ -796,34 +796,29 @@ TEST(ChunkMesh, FancyLeavesKeepFacesBetweenShellLeaves) {
     EXPECT_EQ(opaqueFaceCount(m), 8u * 6u) << "a thin canopy keeps all its leaf-leaf faces";
 }
 
-TEST(ChunkMesh, FancyLeavesDropFacesIntoAnEnclosedLeaf) {
+TEST(ChunkMesh, FancyLeavesKeepFacesAroundAnEnclosedLeaf) {
     GreedyGuard g(false);
     FancyLeavesGuard fl(true);
     MeshInputs in;
     leafCube(in, 5, 40, 5, 3); // centre (6, 41, 6) is enclosed
     MeshData m = in.build();
-    EXPECT_EQ(opaqueFaceCount(m), 27u * 6u - 6u) << "only the six faces pointing into the centre go";
-    // Faces pointing into the centre are gone...
-    EXPECT_FALSE(hasFace(m, 5, 41, 6, 3));
-    EXPECT_FALSE(hasFace(m, 6, 40, 6, 4));
-    // ...the centre's own faces (seen from the shell cells) stay...
-    EXPECT_TRUE(hasFace(m, 6, 41, 6, 2));
-    EXPECT_TRUE(hasFace(m, 6, 41, 6, 4));
-    // ...and so do faces into shell cells and the outer shell.
-    EXPECT_TRUE(hasFace(m, 5, 40, 5, 3));
-    EXPECT_TRUE(hasFace(m, 5, 41, 6, 2));
+    // Two lined-up cut-outs see the centre's neighbours' faces, so none go.
+    EXPECT_EQ(opaqueFaceCount(m), 27u * 6u);
+    EXPECT_TRUE(hasFace(m, 5, 41, 6, 3)) << "face into the enclosed centre";
+    EXPECT_TRUE(hasFace(m, 6, 40, 6, 4)) << "face into the enclosed centre";
+    EXPECT_TRUE(hasFace(m, 6, 41, 6, 2)) << "the centre's own face";
 }
 
-TEST(ChunkMesh, FancyLeavesDropSolidFacesIntoAnEnclosedLeaf) {
+TEST(ChunkMesh, FancyLeavesKeepSolidFacesUnderAnEnclosedLeaf) {
     GreedyGuard g(false);
     FancyLeavesGuard fl(true);
     MeshInputs in;
     leafCube(in, 5, 40, 5, 3);
-    // A trunk top under the crown closes the bottom-centre leaf (6, 40, 6).
+    // Ground under a bush: the bottom-centre leaf (6, 40, 6) is enclosed.
     in.setBlock(6, 39, 6, JUNGLE_LOG);
     MeshData m = in.build();
-    EXPECT_FALSE(hasFace(m, 6, 39, 6, 4)) << "log top into the enclosed leaf";
-    EXPECT_FALSE(hasFace(m, 5, 40, 6, 3)) << "leaf faces into it go too";
+    EXPECT_TRUE(hasFace(m, 6, 39, 6, 4)) << "the log top shows through the bush's cut-outs (no sky through it)";
+    EXPECT_FALSE(hasFace(m, 6, 40, 6, 5)) << "the leaf's bottom against the log is covered";
     EXPECT_TRUE(hasFace(m, 6, 39, 6, 2)) << "log sides against air stay";
 }
 
