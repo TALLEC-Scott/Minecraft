@@ -78,6 +78,8 @@ class WaterSimulator {
     std::vector<glm::ivec3> doused;
 
   private:
+    // Removes a plant / torch / snow layer a liquid flows into.
+    void washAway(int x, int y, int z, bool byLava);
     struct Channel {
         const FluidRules* rules;
         std::unordered_set<glm::ivec3, IVec3Hash> activeBlocks;

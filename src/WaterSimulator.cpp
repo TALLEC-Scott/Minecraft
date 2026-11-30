@@ -6,9 +6,16 @@
 
 static constexpr int HDIRS[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
-// A cell a liquid may flow into: air, or fire (which it puts out / burns over).
+// Blocks a liquid washes away (Minecraft): plants, torches, snow layers.
+// Vines hold, as in Minecraft.
+static bool washable(block_type t) {
+    return hasFlag(t, BF_CROSS) && t != VINE && t != FIRE;
+}
+
+// A cell a liquid may flow into: air, fire (put out / burnt over) or
+// something it washes away.
 static bool isOpen(block_type t) {
-    return t == AIR || t == FIRE;
+    return t == AIR || t == FIRE || washable(t);
 }
 
 WaterSimulator::~WaterSimulator() {
@@ -69,6 +76,13 @@ void WaterSimulator::updateAmbient(glm::vec3 playerPos) {
     ambientVolume += (targetVol - ambientVolume) * blend;
     if (ambientVolume < 0.005f) ambientVolume = 0.0f;
     ma_sound_set_volume(ambientFlowSound, ambientVolume);
+}
+
+void WaterSimulator::washAway(int x, int y, int z, bool byLava) {
+    // Through World::washAway: the other half of a two-block plant goes
+    // too, and a torch's light with it. Lava burning a plant hisses.
+    world->washAway(x, y, z);
+    if (byLava) fizzes.emplace_back(x, y, z);
 }
 
 void WaterSimulator::activate(int x, int y, int z) {
@@ -245,6 +259,7 @@ bool WaterSimulator::tickChannel(Channel& ch) {
             block_type belowType = chunk->getBlockType(lx, y - 1, lz);
             if (isOpen(belowType)) {
                 if (belowType == FIRE && !isLava) doused.emplace_back(x, y - 1, z);
+                if (washable(belowType)) washAway(x, y - 1, z, isLava);
                 world->setBlock(x, y - 1, z, fluid, WATER_FALLING_FLAG);
                 wake(x, y - 1, z);
                 wake(x, y, z);
@@ -347,6 +362,7 @@ bool WaterSimulator::tickChannel(Channel& ch) {
                 block_type nbt = n.chunk->getBlockType(n.lx, y, n.lz);
                 if (isOpen(nbt)) {
                     if (nbt == FIRE && !isLava) doused.emplace_back(nx, y, nz);
+                    if (washable(nbt)) washAway(nx, y, nz, isLava);
                     world->setBlock(nx, y, nz, fluid, uint8_t(nextLevel));
                     wake(nx, y, nz);
                     anyChanged = true;

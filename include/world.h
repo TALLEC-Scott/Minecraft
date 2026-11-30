@@ -41,6 +41,9 @@ class World {
     // Sides (vine.h) a vine placed at p without a state takes.
     uint8_t vineStateAt(glm::ivec3 p) const;
     void setBlock(int x, int y, int z, block_type type, uint8_t waterLevel = 0) const;
+    // A liquid flowing into a plant, torch or snow layer removes it, like
+    // breaking it (both halves of a two-block plant, a torch's light).
+    void washAway(int x, int y, int z) const { destroyBlock(glm::vec3(x, y, z)); }
     // Between these, setBlock defers its light updates and the end call
     // relights them all in one pass (WaterSimulator wraps each tick).
     void beginLightBatch() const { lightBatching = true; }
