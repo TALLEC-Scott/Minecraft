@@ -1855,13 +1855,23 @@ int main(int argc, char* argv[]) {
                     player.getCamera().forward();
                 }
 
-                glm::vec3 benchSky = getSkyColor(0.0f);
+                // Midday: the noon sky colour and the sun straight overhead,
+                // as in-game at daycycle::NOON.
+                const float benchSunAngle = static_cast<float>(daycycle::NOON);
+                glm::vec3 benchSky = getSkyColor(benchSunAngle);
                 glClearColor(benchSky.r, benchSky.g, benchSky.b, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
                 shaderProgram.use();
 
-                glm::vec3 lightPos((CHUNK_SIZE * RENDER_DISTANCE) / 2, 1000.0f, 0.0f);
-                glm::vec3 sunDir = glm::normalize(lightPos);
+                glm::vec3 sunDir(std::cos(benchSunAngle), std::sin(benchSunAngle), 0.0f);
+                // Uniforms the game loop sets that the chunk shader needs:
+                // entityColor multiplies every texel (0 = black terrain),
+                // fancyLeaves picks cut-out vs filled leaves, time drives
+                // water and leaf animation.
+                shaderProgram.setVec3("entityColor", glm::vec3(1.0f));
+                shaderProgram.setFloat("entityTint", 1.0f);
+                shaderProgram.setInt("fancyLeaves", g_fancyLeaves ? 1 : 0);
+                shaderProgram.setFloat("time", static_cast<float>(glfwGetTime()));
                 shaderProgram.setVec3("sunDir", sunDir);
                 shaderProgram.setVec3("lightColor", lightColor);
                 shaderProgram.setMat4("projection", projection);
