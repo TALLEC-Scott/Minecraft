@@ -145,6 +145,8 @@ if(EMSCRIPTEN)
       --shell-file ${CMAKE_SOURCE_DIR}/web/shell.html \
     "
   )
+  # Relink when the page shell changes (it isn't a compile input otherwise).
+  set_property(TARGET minecraft APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html)
 
   # Sounds + music ship as a separate sounds.data package so the game can
   # start without them: web/shell.html loads sounds.js once the runtime is
