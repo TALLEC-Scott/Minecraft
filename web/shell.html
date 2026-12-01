@@ -120,7 +120,14 @@
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
     <div id="info">Click to capture mouse — M pause — R sprint — Double-Space toggle fly — Shift descend</div>
     <script>
-        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && (navigator.maxTouchPoints || 0) > 0)
+        // iPhone / iPad Safari has no Pointer Lock API, and Emscripten's GLFW
+        // calls it unguarded when the cursor mode changes, which threw and
+        // stopped the game at startup. No-ops: on touch there's no cursor.
+        if (!document.exitPointerLock) document.exitPointerLock = function() {};
+        if (!HTMLCanvasElement.prototype.requestPointerLock) HTMLCanvasElement.prototype.requestPointerLock = function() {};
+        // Touch devices: a finger pointer, and touch points or touch events.
+        if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches &&
+            ((navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window))
             document.body.classList.add('touch');
     </script>
     <script>

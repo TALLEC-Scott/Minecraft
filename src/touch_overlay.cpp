@@ -14,7 +14,7 @@ namespace {
 // clang-format off
 EM_JS(int, tov_is_touch_device, (), {
     var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    return (coarse && (navigator.maxTouchPoints || 0) > 0) ? 1 : 0;
+    return (coarse && ((navigator.maxTouchPoints || 0) > 0 || "ontouchstart" in window)) ? 1 : 0;
 });
 
 // Keys go in like real key presses; mouse buttons are GLFW's button state,
