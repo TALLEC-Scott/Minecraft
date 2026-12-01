@@ -261,11 +261,13 @@ ma_result initEngine(ma_engine* engine) {
     g_engine.store(engine);
     installGestureResume();
 
-    if (worklets) {
+    // ?audiobackend=script: force the ScriptProcessor path (iPhone latency tests).
+    const bool forceScript = EM_ASM_INT({ return /[?&]audiobackend=script(&|$)/.test(location.search) ? 1 : 0; }) != 0;
+    if (worklets && !forceScript) {
         emscripten_start_wasm_audio_worklet_thread_async(g_context, g_workletStack, WORKLET_STACK_SIZE,
                                                          &onWorkletThreadStarted, nullptr);
     } else {
-        startScriptProcessor("no AudioWorkletNode or not cross-origin isolated");
+        startScriptProcessor(forceScript ? "?audiobackend=script" : "no AudioWorkletNode or not cross-origin isolated");
     }
     return MA_SUCCESS;
 }

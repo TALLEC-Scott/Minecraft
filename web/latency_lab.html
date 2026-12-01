@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Audio latency lab</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  body { margin: 0; padding: 12px; background: #1a1a1a; color: #ddd; font: 15px monospace; touch-action: manipulation; }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  p { margin: 4px 0 10px; color: #aaa; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  button.play { flex: 1 1 30%; min-height: 84px; font: bold 16px monospace; border-radius: 10px; border: 2px solid #777;
+                background: #333; color: #fff; }
+  button.play.flash { background: #fc3; color: #000; }
+  select, button.small { font: 14px monospace; padding: 6px; background: #333; color: #fff; border: 1px solid #777; }
+  #log { white-space: pre-wrap; font-size: 12px; color: #ff8; background: #000; padding: 6px; min-height: 120px; }
+</style>
+</head>
+<body>
+<!-- Standalone page (no game) to find where iPhone Safari's sound delay
+     comes from: the same click through native Web Audio, an AudioWorklet
+     (what the game uses) and a ScriptProcessor, with iOS's audio session
+     type and the context's latency hint switchable. Each tap flashes its
+     button at the same moment, so the sound can be judged against it. -->
+<h1>Audio latency lab</h1>
+<p>Tap a button: it flashes yellow the instant you touch it. Listen for how long after the flash the click sounds.</p>
+<div class="row">
+  <label>session <select id="session">
+    <option value="">(default)</option><option>playback</option><option>ambient</option>
+    <option>play-and-record</option><option>transient</option><option>auto</option>
+  </select></label>
+  <label>latency hint <select id="hint">
+    <option>interactive</option><option>balanced</option><option>playback</option><option value="0.005">0.005 s</option>
+  </select></label>
+  <button class="small" id="restart">apply (new context)</button>
+</div>
+<div class="row">
+  <button class="play" data-kind="native">Native</button>
+  <button class="play" data-kind="worklet">Worklet</button>
+  <button class="play" data-kind="script">Script processor</button>
+</div>
+<div id="log"></div>
+<script>
+var log = function(s) { var el = document.getElementById('log'); el.textContent = s + '\n' + el.textContent; };
+var ctx = null, clickBuf = null, workletNode = null, scriptNode = null, scriptPending = false;
+
+// A short click: 3 ms of noise with a fast decay.
+function makeClick(c) {
+  var n = Math.round(c.sampleRate * 0.03), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+  for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.004));
+  return b;
+}
+
+var WORKLET_SRC =
+  "class Click extends AudioWorkletProcessor {" +
+  "  constructor() { super(); this.left = 0; this.port.onmessage = () => { this.left = Math.round(sampleRate * 0.03); }; }" +
+  "  process(inputs, outputs) { const o = outputs[0][0];" +
+  "    for (let i = 0; i < o.length; i++) { o[i] = this.left > 0 ? (Math.random() * 2 - 1) * Math.exp(-(sampleRate * 0.03 - this.left) / (sampleRate * 0.004)) : 0; if (this.left > 0) this.left--; }" +
+  "    return true; } }" +
+  "registerProcessor('click', Click);";
+
+function start() {
+  if (ctx) ctx.close();
+  var session = document.getElementById('session').value, hint = document.getElementById('hint').value;
+  if (navigator.audioSession) {
+    if (session) navigator.audioSession.type = session;
+  } else if (session) log('navigator.audioSession not supported');
+  var opts = {latencyHint: isNaN(parseFloat(hint)) ? hint : parseFloat(hint)};
+  ctx = new (window.AudioContext || window.webkitAudioContext)(opts);
+  clickBuf = makeClick(ctx);
+  workletNode = null;
+  if (ctx.audioWorklet) {
+    var url = URL.createObjectURL(new Blob([WORKLET_SRC], {type: 'application/javascript'}));
+    ctx.audioWorklet.addModule(url).then(function() {
+      workletNode = new AudioWorkletNode(ctx, 'click', {outputChannelCount: [1]});
+      workletNode.connect(ctx.destination);
+    }).catch(function(e) { log('worklet failed: ' + e); });
+  }
+  scriptNode = ctx.createScriptProcessor(2048, 0, 1);
+  var left = 0;
+  scriptNode.onaudioprocess = function(e) {
+    var o = e.outputBuffer.getChannelData(0);
+    if (scriptPending) { scriptPending = false; left = clickBuf.length; }
+    for (var i = 0; i < o.length; i++) { o[i] = left > 0 ? clickBuf.getChannelData(0)[clickBuf.length - left--] : 0; }
+  };
+  scriptNode.connect(ctx.destination);
+  log('context: rate ' + ctx.sampleRate + ', baseLatency ' + ((ctx.baseLatency || 0) * 1000).toFixed(1) +
+      ' ms, session ' + (navigator.audioSession ? navigator.audioSession.type : 'n/a') + ', hint ' + hint);
+}
+
+document.getElementById('restart').addEventListener('click', start);
+document.querySelectorAll('button.play').forEach(function(b) {
+  b.addEventListener('touchstart', function(e) { e.preventDefault(); fire(b); }, {passive: false});
+  b.addEventListener('mousedown', function() { fire(b); });
+});
+
+function fire(b) {
+  if (!ctx) start();
+  if (ctx.state !== 'running') ctx.resume();
+  b.classList.add('flash');
+  setTimeout(function() { b.classList.remove('flash'); }, 120);
+  var kind = b.getAttribute('data-kind');
+  if (kind === 'native') {
+    var s = ctx.createBufferSource(); s.buffer = clickBuf; s.connect(ctx.destination); s.start();
+  } else if (kind === 'worklet') {
+    if (workletNode) workletNode.port.postMessage(1); else log('worklet not ready');
+  } else {
+    scriptPending = true;
+  }
+  setTimeout(function() {
+    log(kind + ': state ' + ctx.state + ', outputLatency ' + ((ctx.outputLatency || 0) * 1000).toFixed(1) + ' ms');
+  }, 300);
+}
+</script>
+</body>
+</html>
