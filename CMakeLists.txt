@@ -64,6 +64,8 @@ set(COMMON_SOURCES
     src/miniaudio.cpp
     src/WaterSimulator.cpp
     src/fire_spread.cpp
+    src/touch_controls.cpp
+    src/touch_overlay.cpp
     src/inventory.cpp
     src/world_save.cpp
     src/level_data.cpp
@@ -334,6 +336,7 @@ else()
         tests/test_snow_layer.cpp
         tests/test_fire.cpp
         tests/test_voice_chat.cpp
+        tests/test_touch_controls.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp
@@ -356,6 +359,7 @@ else()
         src/game_state.cpp
         src/WaterSimulator.cpp
         src/fire_spread.cpp
+        src/touch_controls.cpp
         src/miniaudio.cpp
         src/chunk_mesh.cpp
         src/tnt_entity.cpp

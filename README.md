@@ -186,6 +186,8 @@ make -C build tests && ./build/tests
 | **F12** | Fullscreen (desktop only) |
 | **Esc** (desktop) / **M** (web) | Pause menu |
 
+On a phone or tablet (web), on-screen controls replace the keyboard and mouse: a stick on the left to walk (push it to the rim to sprint), drag anywhere else to look, tap to use / place, hold to break, tap the hotbar to pick a slot, and buttons for jump, fly down (while flying), inventory, pause and talk (multiplayer). Phones start at render distance 6, and "Add to Home Screen" opens the game full screen.
+
 ## Project Structure
 
 ```

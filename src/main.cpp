@@ -71,6 +71,7 @@
 #include "held_item_pose.h"
 #include "held_light.h"
 #include "snow_layer.h"
+#include "touch_overlay.h"
 #include "voice_chat.h"
 #include "torch.h"
 #include "torch_model.h"
@@ -163,6 +164,13 @@ World* w = nullptr;
 
 // Short HUD message (debug mob spawner feedback).
 static std::string g_toastText;
+// Touch controls (touch_overlay.h): on a phone / tablet; the hotbar as last
+// drawn, for taps on it; the virtual cursor drags move (mouse look).
+static bool g_touchMode = false;
+static constexpr int PHONE_RENDER_DISTANCE = 6;
+static constexpr int PHONE_RENDER_HEIGHT = 720;
+static touch::HotbarRect g_touchHotbar;
+static double g_touchCursorX = 0.0, g_touchCursorY = 0.0;
 // Sending the microphone this frame (proximity voice, voice_chat.h); when
 // the push-to-talk key was last down; connected last frame (for the tip).
 static bool g_voiceTransmitting = false;
@@ -418,6 +426,14 @@ static void applySettings() {
 #ifdef __EMSCRIPTEN__
             tw = EM_ASM_INT({ return window.innerWidth; });
             th = EM_ASM_INT({ return window.innerHeight; });
+            if (touch_overlay::isTouchDevice() && th > 0) {
+                // A phone is ~400 CSS px tall: draw 720 px tall (what the
+                // menus are laid out for), as wide as the screen's shape,
+                // and let CSS fit the canvas to the screen (shell.html,
+                // body.touch). Its 2-3x pixel density keeps it sharp.
+                tw = (tw * PHONE_RENDER_HEIGHT + th / 2) / th;
+                th = PHONE_RENDER_HEIGHT;
+            }
 #else
             if (const GLFWvidmode* vm = glfwGetVideoMode(glfwGetPrimaryMonitor())) {
                 tw = static_cast<int>(vm->width * 0.8f);
@@ -904,7 +920,16 @@ int main(int argc, char* argv[]) {
     // Load settings and apply them so the resolution preset + vsync are
     // honoured from the very first frame (otherwise "Auto" on web stays
     // at the default canvas size until the user opens the Settings menu).
-    gameSettings.load(SETTINGS_PATH);
+    {
+        // Phones / tablets start lighter: a short render distance and the
+        // screen-filling Auto resolution (only before any saved choice).
+        const bool firstRun = !std::ifstream(SETTINGS_PATH).good();
+        gameSettings.load(SETTINGS_PATH);
+        if (firstRun && touch_overlay::isTouchDevice()) {
+            gameSettings.renderDistance = PHONE_RENDER_DISTANCE;
+            gameSettings.resolutionIndex = 0;
+        }
+    }
     applySettings();
 
 #ifndef __EMSCRIPTEN__
@@ -1253,6 +1278,17 @@ int main(int argc, char* argv[]) {
 #ifdef __EMSCRIPTEN__
         g_loopNet = &netSession;
 #endif
+        // Phones / tablets: on-screen controls. A drag moves a virtual cursor
+        // through the same callback as the mouse, so look sensitivity and
+        // the "not in a menu" rules stay the same.
+        if (touch_overlay::isTouchDevice()) {
+            g_touchMode = true;
+            touch_overlay::install([](float dx, float dy) {
+                g_touchCursorX += dx;
+                g_touchCursorY += dy;
+                cursorPositionCallback(nullptr, g_touchCursorX, g_touchCursorY);
+            });
+        }
         netSession.setOnChat([](uint32_t peerId, const std::string& text) {
             if (g_chat) g_chat->pushRemoteMessage(peerId, text);
         });
@@ -3177,6 +3213,7 @@ int main(int argc, char* argv[]) {
                 float totalW = HSIZE * SLOT_SIZE + (HSIZE - 1) * SLOT_PAD + BAR_PAD * 2;
                 float barX = (windowWidth - totalW) / 2.0f;
                 float barY = windowHeight - SLOT_SIZE - BAR_PAD * 2 - 10.0f;
+                g_touchHotbar = {barX, barY, totalW, SLOT_SIZE + BAR_PAD * 2, HSIZE};
 
                 uiRenderer.begin(windowWidth, windowHeight);
                 // Background
@@ -3258,6 +3295,26 @@ int main(int argc, char* argv[]) {
                 }
                 if (g_chat) g_chat->draw(uiRenderer, windowWidth, windowHeight, glfwGetTime());
                 uiRenderer.end();
+            }
+
+            // Touch controls: shown only while playing; the inventory keeps
+            // just its close button, so taps reach its slots.
+            if (g_touchMode) {
+#ifdef __EMSCRIPTEN__
+                // Rotated / resized: refit the Auto resolution.
+                static int lastInnerW = 0, lastInnerH = 0;
+                const int iw = EM_ASM_INT({ return window.innerWidth; }), ih = EM_ASM_INT({ return window.innerHeight; });
+                if ((iw != lastInnerW || ih != lastInnerH) && gameSettings.resolutionIndex == 0) applySettings();
+                lastInnerW = iw;
+                lastInnerH = ih;
+#endif
+                touch_overlay::State ts;
+                ts.playing = currentState == GameState::Playing && !player.isDead() && !(g_chat && g_chat->isOpen());
+                ts.inventoryOpen = inventory.isOpen();
+                ts.flying = !player.getCamera().isWalkMode();
+                ts.multiplayer = netSession.connected();
+                ts.hotbar = g_touchHotbar;
+                touch_overlay::update(ts, glfwGetTime());
             }
 
             // Inventory overlay (rendered over hotbar)
