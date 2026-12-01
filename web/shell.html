@@ -155,6 +155,10 @@
                 console[k] = function() { debugShow(k === 'log' ? '' : k + ': ', arguments); orig.apply(console, arguments); };
             });
             window.addEventListener('error', function(e) { debugShow('error: ', [e.message]); });
+            // The frame rate the game puts in the tab title (phones hide it).
+            setInterval(function() {
+                if (document.title.indexOf('FPS') >= 0) debugShow('', ['[fps] ' + document.title.replace('POGL | ', '')]);
+            }, 4000);
         }
         // Touch devices: a finger pointer, and touch points or touch events.
         if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches &&
