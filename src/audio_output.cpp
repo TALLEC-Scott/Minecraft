@@ -53,12 +53,28 @@ double g_probeStartMs = 0.0; // main thread only
 std::atomic<bool> g_probeArmed{false};
 std::atomic<bool> g_probeReady{false};
 std::atomic<double> g_probeMixMs{0.0};
+// ?audiodebug: how often the audio thread asks for audio (iOS was found to
+// batch its requests, delaying sounds by ~176 ms). Written by the render
+// callback, read and reset by pollDebug.
+std::atomic<int> g_cbCount{0};
+std::atomic<int> g_cbFrames{0};
+std::atomic<double> g_cbMaxGapMs{0.0};
+double g_cbLastMs = 0.0; // render thread only
+double g_cbReportMs = 0.0; // main thread only
 
 // Mixes `frames` interleaved stereo frames from the engine (silence once
 // shut down). Runs on the audio worklet thread, or the main thread for the
 // ScriptProcessor fallback.
 void renderInterleaved(float* out, int frames) {
     g_rendering.store(true);
+    if (g_debug) {
+        const double now = emscripten_date_now();
+        if (g_cbLastMs > 0.0 && now - g_cbLastMs > g_cbMaxGapMs.load(std::memory_order_relaxed))
+            g_cbMaxGapMs.store(now - g_cbLastMs, std::memory_order_relaxed);
+        g_cbLastMs = now;
+        g_cbCount.fetch_add(1, std::memory_order_relaxed);
+        g_cbFrames.fetch_add(frames, std::memory_order_relaxed);
+    }
     ma_engine* engine = g_engine.load();
     if (engine == nullptr) {
         std::memset(out, 0, sizeof(float) * static_cast<size_t>(frames) * CHANNELS);
@@ -210,6 +226,21 @@ ma_result initEngine(ma_engine* engine) {
     }) != 0;
     // clang-format on
 
+    // ?audiosession=playback|ambient|play-and-record|...: iOS 17+ Safari's
+    // audio session type (navigator.audioSession), which may decide how far
+    // ahead iOS renders audio. Set before the context exists.
+    // clang-format off
+    EM_ASM({
+        var m = /[?&]audiosession=([a-z-]+)/.exec(location.search);
+        if (navigator.audioSession) {
+            if (m) navigator.audioSession.type = m[1];
+            console.log('[audio] session type=' + navigator.audioSession.type + (m ? ' (set by ?audiosession)' : ' (default)'));
+        } else if (m) {
+            console.log('[audio] navigator.audioSession not supported here');
+        }
+    });
+    // clang-format on
+
     EmscriptenWebAudioCreateAttributes attrs{};
     attrs.latencyHint = "interactive";
     attrs.sampleRate = 0; // the device's native rate: no resampling in the browser
@@ -256,7 +287,21 @@ void probeSoundStarted() {
 }
 
 void pollDebug() {
-    if (!g_debug || !g_probeReady.load()) return;
+    if (!g_debug) return;
+    // Every 3 s: how often the audio thread asked for audio, and its longest gap.
+    const double now = emscripten_date_now();
+    if (g_cbReportMs == 0.0) g_cbReportMs = now;
+    if (now - g_cbReportMs >= 3000.0) {
+        const double secs = (now - g_cbReportMs) / 1000.0;
+        const int count = g_cbCount.exchange(0), frames = g_cbFrames.exchange(0);
+        const double gap = g_cbMaxGapMs.exchange(0.0);
+        g_cbReportMs = now;
+        if (count > 0)
+            EM_ASM({ console.log('[audio] thread asks ' + $0.toFixed(0) + '/s, ' + $1.toFixed(0) + ' frames each, longest gap ' +
+                                 $2.toFixed(0) + 'ms'); },
+                   count / secs, static_cast<double>(frames) / count, gap);
+    }
+    if (!g_probeReady.load()) return;
     g_probeReady.store(false);
     const double startToMix = g_probeMixMs.load() - g_probeStartMs;
     // clang-format off
