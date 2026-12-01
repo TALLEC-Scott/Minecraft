@@ -64,6 +64,8 @@ set(COMMON_SOURCES
     src/miniaudio.cpp
     src/WaterSimulator.cpp
     src/fire_spread.cpp
+    src/touch_controls.cpp
+    src/touch_overlay.cpp
     src/inventory.cpp
     src/world_save.cpp
     src/level_data.cpp
@@ -143,6 +145,8 @@ if(EMSCRIPTEN)
       --shell-file ${CMAKE_SOURCE_DIR}/web/shell.html \
     "
   )
+  # Relink when the page shell changes (it isn't a compile input otherwise).
+  set_property(TARGET minecraft APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html)
 
   # Sounds + music ship as a separate sounds.data package so the game can
   # start without them: web/shell.html loads sounds.js once the runtime is
@@ -334,6 +338,7 @@ else()
         tests/test_snow_layer.cpp
         tests/test_fire.cpp
         tests/test_voice_chat.cpp
+        tests/test_touch_controls.cpp
         src/TerrainGenerator.cpp
         src/terrain_fill.cpp
         src/terrain_density.cpp
@@ -356,6 +361,7 @@ else()
         src/game_state.cpp
         src/WaterSimulator.cpp
         src/fire_spread.cpp
+        src/touch_controls.cpp
         src/miniaudio.cpp
         src/chunk_mesh.cpp
         src/tnt_entity.cpp
