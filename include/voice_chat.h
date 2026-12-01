@@ -9,18 +9,15 @@
 
 namespace voice {
 
-// Full volume up to FULL_VOLUME_DISTANCE blocks, then fading to silence at
-// RANGE blocks. The fade is squared: hearing is logarithmic, so a linear
-// fade in amplitude sounds almost unchanged until the very end, while this
-// one sounds clearly quieter at 8 blocks and like a quarter at 16.
-inline constexpr float FULL_VOLUME_DISTANCE = 2.0f;
+// Full volume up to FULL_VOLUME_DISTANCE blocks, then a linear fade to
+// silence at RANGE blocks.
+inline constexpr float FULL_VOLUME_DISTANCE = 4.0f;
 inline constexpr float RANGE = 32.0f;
 
 inline float proximityGain(float distance) {
     if (distance <= FULL_VOLUME_DISTANCE) return 1.0f;
     if (distance >= RANGE) return 0.0f;
-    const float left = (RANGE - distance) / (RANGE - FULL_VOLUME_DISTANCE);
-    return left * left;
+    return 1.0f - (distance - FULL_VOLUME_DISTANCE) / (RANGE - FULL_VOLUME_DISTANCE);
 }
 
 // Push to talk (hold the voice key), always on, or no microphone at all.

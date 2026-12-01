@@ -134,6 +134,30 @@ static void syncToPersistentStorage() {
 #endif
 }
 
+#ifdef __EMSCRIPTEN__
+// Browsers stop or slow animation frames when the page isn't on screen: a
+// background tab, a minimised window, or (without marking the page hidden)
+// a window behind others after alt-tab. The main loop runs on those frames,
+// so a multiplayer game would freeze: our player stops on the other
+// screen, and the voice chat keeps its last place (voice_chat.h). A
+// watchdog timer (every 50 ms) runs a frame itself whenever frames have
+// stalled for more than WATCHDOG_STALL_SECONDS during a multiplayer
+// session: ~10 fps, the PlayerState rate. Single player still pauses.
+static NetSession* g_loopNet = nullptr;
+static void (*g_runFrame)() = nullptr;
+static double g_lastFrameAt = 0.0;
+static constexpr double WATCHDOG_STALL_SECONDS = 0.09;
+extern "C" EMSCRIPTEN_KEEPALIVE void web_watchdog() {
+    if (!g_runFrame || !g_loopNet || !g_loopNet->connected()) return;
+    if (emscripten_get_now() / 1000.0 - g_lastFrameAt < WATCHDOG_STALL_SECONDS) return;
+    g_runFrame();
+}
+EM_JS(void, web_start_watchdog, (), { setInterval(function() { _web_watchdog(); }, 50); });
+// Keys can't be trusted without focus: a key held while alt-tabbing away
+// never sees its release.
+EM_JS(int, web_page_focused, (), { return document.hasFocus() ? 1 : 0; });
+#endif
+
 Player player;
 World* w = nullptr;
 
@@ -1226,6 +1250,9 @@ int main(int argc, char* argv[]) {
 #endif
             NetSession netSession;
         player.setNetSession(&netSession);
+#ifdef __EMSCRIPTEN__
+        g_loopNet = &netSession;
+#endif
         netSession.setOnChat([](uint32_t peerId, const std::string& text) {
             if (g_chat) g_chat->pushRemoteMessage(peerId, text);
         });
@@ -2398,7 +2425,12 @@ int main(int argc, char* argv[]) {
                 // Proximity voice (voice_chat.h): hold V or open mic; never
                 // while typing or paused. Heard from the camera.
                 const bool typing = (g_chat && g_chat->isOpen()) || inventory.isOpen();
-                const bool keyDown = glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS && !typing;
+#ifdef __EMSCRIPTEN__
+                const bool focused = web_page_focused() != 0;
+#else
+                const bool focused = true;
+#endif
+                const bool keyDown = focused && glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS && !typing;
                 if (keyDown) g_voiceKeyLastDown = netNow;
                 g_voiceTransmitting =
                     netSession.connected() &&
@@ -3351,7 +3383,12 @@ int main(int argc, char* argv[]) {
 #ifdef __EMSCRIPTEN__
         // Wrap the lambda for emscripten_set_main_loop_arg
         static auto loopRef = mainLoopBody;
-        emscripten_set_main_loop_arg([](void*) { loopRef(); }, nullptr, 0, true);
+        g_runFrame = [] {
+            g_lastFrameAt = emscripten_get_now() / 1000.0;
+            loopRef();
+        };
+        web_start_watchdog();
+        emscripten_set_main_loop_arg([](void*) { g_runFrame(); }, nullptr, 0, true);
     } // close scope block (emscripten_set_main_loop_arg never returns)
     return 0;
 }

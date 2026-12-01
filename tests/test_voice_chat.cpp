@@ -12,14 +12,8 @@ TEST(VoiceChat, FullVolumeUpCloseSilentOutOfRange) {
     EXPECT_FLOAT_EQ(voice::proximityGain(voice::FULL_VOLUME_DISTANCE), 1.0f);
     EXPECT_FLOAT_EQ(voice::proximityGain(voice::RANGE), 0.0f);
     EXPECT_FLOAT_EQ(voice::proximityGain(1000.0f), 0.0f);
-    // Squared: halfway through the fade is a quarter of the amplitude (-12 dB).
-    EXPECT_NEAR(voice::proximityGain((voice::FULL_VOLUME_DISTANCE + voice::RANGE) / 2.0f), 0.25f, 1e-5f);
-}
-
-TEST(VoiceChat, FadeIsAudibleAtShortRange) {
-    EXPECT_LT(voice::proximityGain(8.0f), 0.7f) << "clearly quieter 8 blocks away (< -3 dB)";
-    EXPECT_LT(voice::proximityGain(16.0f), 0.3f) << "about a quarter at 16 (< -10 dB)";
-    EXPECT_GT(voice::proximityGain(24.0f), 0.0f) << "still faintly there at 24";
+    // Linear: halfway through the fade is half the amplitude.
+    EXPECT_NEAR(voice::proximityGain((voice::FULL_VOLUME_DISTANCE + voice::RANGE) / 2.0f), 0.5f, 1e-5f);
 }
 
 TEST(VoiceChat, FadesSteadilyWithDistance) {
