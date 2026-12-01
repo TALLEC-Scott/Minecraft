@@ -31,6 +31,8 @@ void GameSettings::load(const std::string& path) {
             musicVolume = std::clamp(std::stof(val), 0.0f, 1.0f);
         else if (key == "resolutionIndex")
             resolutionIndex = std::clamp(std::stoi(val), 0, NUM_RESOLUTION_PRESETS - 1);
+        else if (key == "voiceMode")
+            voiceMode = std::clamp(std::stoi(val), 0, 2);
     }
 }
 
@@ -46,4 +48,5 @@ void GameSettings::save(const std::string& path) const {
     file << "caveCulling=" << (caveCulling ? 1 : 0) << "\n";
     file << "musicVolume=" << musicVolume << "\n";
     file << "resolutionIndex=" << resolutionIndex << "\n";
+    file << "voiceMode=" << voiceMode << "\n";
 }

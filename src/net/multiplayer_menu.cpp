@@ -320,7 +320,9 @@ GameState drawMultiplayerMenu(UIRenderer& ui, int windowW, int windowH, GLFWwind
             state.sessionStarted = false;
         }
 
-        std::string hint = "Quick connect uses a tiny signaling relay to swap connection info. "
+        std::string hint = "Once connected, hold V to talk: proximity voice chat, the other player's "
+                           "voice comes from where they stand. "
+                           "Quick connect uses a tiny signaling relay to swap connection info. "
                            "Manual SDP is useful when the relay is down - host generates an offer, "
                            "peer pastes it and returns an answer, host pastes that back.";
         float s = 1.2f;

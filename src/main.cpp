@@ -71,6 +71,7 @@
 #include "held_item_pose.h"
 #include "held_light.h"
 #include "snow_layer.h"
+#include "voice_chat.h"
 #include "torch.h"
 #include "torch_model.h"
 #include "day_cycle.h"
@@ -133,11 +134,40 @@ static void syncToPersistentStorage() {
 #endif
 }
 
+#ifdef __EMSCRIPTEN__
+// Browsers stop or slow animation frames when the page isn't on screen: a
+// background tab, a minimised window, or (without marking the page hidden)
+// a window behind others after alt-tab. The main loop runs on those frames,
+// so a multiplayer game would freeze: our player stops on the other
+// screen, and the voice chat keeps its last place (voice_chat.h). A
+// watchdog timer (every 50 ms) runs a frame itself whenever frames have
+// stalled for more than WATCHDOG_STALL_SECONDS during a multiplayer
+// session: ~10 fps, the PlayerState rate. Single player still pauses.
+static NetSession* g_loopNet = nullptr;
+static void (*g_runFrame)() = nullptr;
+static double g_lastFrameAt = 0.0;
+static constexpr double WATCHDOG_STALL_SECONDS = 0.09;
+extern "C" EMSCRIPTEN_KEEPALIVE void web_watchdog() {
+    if (!g_runFrame || !g_loopNet || !g_loopNet->connected()) return;
+    if (emscripten_get_now() / 1000.0 - g_lastFrameAt < WATCHDOG_STALL_SECONDS) return;
+    g_runFrame();
+}
+EM_JS(void, web_start_watchdog, (), { setInterval(function() { _web_watchdog(); }, 50); });
+// Keys can't be trusted without focus: a key held while alt-tabbing away
+// never sees its release.
+EM_JS(int, web_page_focused, (), { return document.hasFocus() ? 1 : 0; });
+#endif
+
 Player player;
 World* w = nullptr;
 
 // Short HUD message (debug mob spawner feedback).
 static std::string g_toastText;
+// Sending the microphone this frame (proximity voice, voice_chat.h); when
+// the push-to-talk key was last down; connected last frame (for the tip).
+static bool g_voiceTransmitting = false;
+static double g_voiceKeyLastDown = -1.0e9;
+static bool g_wasConnected = false;
 static double g_toastTime = -100.0;
 #ifndef __EMSCRIPTEN__
 static void showToast(const std::string& text) {
@@ -1220,6 +1250,9 @@ int main(int argc, char* argv[]) {
 #endif
             NetSession netSession;
         player.setNetSession(&netSession);
+#ifdef __EMSCRIPTEN__
+        g_loopNet = &netSession;
+#endif
         netSession.setOnChat([](uint32_t peerId, const std::string& text) {
             if (g_chat) g_chat->pushRemoteMessage(peerId, text);
         });
@@ -1258,6 +1291,20 @@ int main(int argc, char* argv[]) {
                              session->advanceClock(daycycle::secondsUntil(now, target));
                              out.emplace_back(target == daycycle::NOON ? "Time set to midday."
                                                                        : "Time set to midnight.");
+                         });
+        chatCommands.add("voice", "<ptt|open|off>", "Multiplayer voice: push to talk (hold V), open mic, or off",
+                         [](const ChatCommands::Args& args, ChatCommands::Reply& out) {
+                             static const char* const NAMES[] = {"push to talk (hold V)", "open mic", "off"};
+                             const std::string a = args.empty() ? "" : args[0];
+                             int mode = a == "ptt" ? 0 : a == "open" ? 1 : a == "off" ? 2 : -1;
+                             if (mode < 0) {
+                                 out.emplace_back(std::string("Voice: ") + NAMES[gameSettings.voiceMode] +
+                                                  ". Usage: /voice <ptt|open|off>");
+                                 return;
+                             }
+                             gameSettings.voiceMode = mode;
+                             gameSettings.save(SETTINGS_PATH);
+                             out.emplace_back(std::string("Voice: ") + NAMES[mode] + ".");
                          });
         chatCommands.add("cowrain", "[on|off]", "Toggle raining creeper cows that explode on impact",
                          [](const ChatCommands::Args& args, ChatCommands::Reply& out) {
@@ -2375,6 +2422,30 @@ int main(int argc, char* argv[]) {
                 double netNow = glfwGetTime();
                 netSession.poll(netNow);
                 netSession.tickBroadcast(player, netNow);
+                // Proximity voice (voice_chat.h): hold V or open mic; never
+                // while typing or paused. Heard from the camera.
+                const bool typing = (g_chat && g_chat->isOpen()) || inventory.isOpen();
+#ifdef __EMSCRIPTEN__
+                const bool focused = web_page_focused() != 0;
+#else
+                const bool focused = true;
+#endif
+                const bool keyDown = focused && glfwGetKey(window, GLFW_KEY_V) == GLFW_PRESS && !typing;
+                if (keyDown) g_voiceKeyLastDown = netNow;
+                g_voiceTransmitting =
+                    netSession.connected() &&
+                    voice::transmitting(static_cast<voice::Mode>(gameSettings.voiceMode),
+                                        voice::pushToTalkHeld(keyDown, netNow, g_voiceKeyLastDown), typing,
+                                        currentState == GameState::Playing);
+                // Tell the player voice chat exists as soon as someone joins.
+                if (netSession.connected() && !g_wasConnected && g_chat) g_chat->pushSystemMessage(voice::CONNECTED_TIP);
+                g_wasConnected = netSession.connected();
+                netSession.voiceSetTransmit(g_voiceTransmitting);
+                const glm::vec3 front = player.getCamera().getFront();
+                const glm::vec3 right = glm::normalize(glm::cross(front, glm::vec3(0.0f, 1.0f, 0.0f)));
+                netSession.voiceUpdate(player.getCamera().getPosition(), front, glm::cross(right, front), netNow);
+            } else {
+                netSession.voiceSetTransmit(false);
             }
             if (currentState == GameState::Playing) {
                 // Mobs read the player + time of day during this update.
@@ -3143,6 +3214,31 @@ int main(int argc, char* argv[]) {
                         "Position: " + std::to_string(b.x) + ", " + std::to_string(b.y) + ", " + std::to_string(b.z);
                     uiRenderer.drawTextShadow(pos, 8.0f, 8.0f, 2.0f);
                 }
+                // Voice chat status, top right (voice_chat.h).
+                if (netSession.connected()) {
+                    std::string voiceText;
+                    glm::vec4 voiceColor(1.0f);
+                    const NetSession::MicState mic = netSession.micState();
+                    if (g_voiceTransmitting && mic == NetSession::MicState::Asking) {
+                        voiceText = "Allow the microphone to talk";
+                    } else if (g_voiceTransmitting && mic == NetSession::MicState::Blocked) {
+                        voiceText = "Microphone blocked";
+                        voiceColor = glm::vec4(1.0f, 0.45f, 0.45f, 1.0f);
+                    } else if (g_voiceTransmitting && mic == NetSession::MicState::Live) {
+                        voiceText = "Talking";
+                        voiceColor = glm::vec4(0.45f, 1.0f, 0.45f, 1.0f);
+                    } else if (netSession.voiceRemoteSpeaking()) {
+                        voiceText = "Other player speaking";
+                        voiceColor = glm::vec4(1.0f, 1.0f, 0.55f, 1.0f);
+                    } else {
+                        // Quiet reminder of how to talk.
+                        voiceText = voice::idleHint(static_cast<voice::Mode>(gameSettings.voiceMode));
+                        voiceColor = glm::vec4(0.8f, 0.8f, 0.8f, 0.7f);
+                    }
+                    if (!voiceText.empty())
+                        uiRenderer.drawTextShadow(voiceText, windowWidth - uiRenderer.textWidth(voiceText, 2.0f) - 8.0f,
+                                                  8.0f, 2.0f, voiceColor);
+                }
                 // Health: 10 hearts just above the hotbar's left edge
                 // (Survival only; Creative players can't be hurt).
                 if (player.isSurvival()) {
@@ -3287,7 +3383,12 @@ int main(int argc, char* argv[]) {
 #ifdef __EMSCRIPTEN__
         // Wrap the lambda for emscripten_set_main_loop_arg
         static auto loopRef = mainLoopBody;
-        emscripten_set_main_loop_arg([](void*) { loopRef(); }, nullptr, 0, true);
+        g_runFrame = [] {
+            g_lastFrameAt = emscripten_get_now() / 1000.0;
+            loopRef();
+        };
+        web_start_watchdog();
+        emscripten_set_main_loop_arg([](void*) { g_runFrame(); }, nullptr, 0, true);
     } // close scope block (emscripten_set_main_loop_arg never returns)
     return 0;
 }

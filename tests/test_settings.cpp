@@ -121,3 +121,18 @@ TEST(GameStateTest, EnumValues) {
     EXPECT_NE(GameState::Paused, GameState::Settings);
     EXPECT_NE(GameState::Settings, GameState::MainMenu);
 }
+
+TEST_F(SettingsTest, VoiceModeSavesAndClamps) {
+    GameSettings s;
+    EXPECT_EQ(s.voiceMode, 0) << "push to talk by default";
+    s.voiceMode = 1;
+    s.save(tmpFile);
+    GameSettings loaded;
+    loaded.load(tmpFile);
+    EXPECT_EQ(loaded.voiceMode, 1);
+
+    writeFile("voiceMode=9\n");
+    GameSettings clamped;
+    clamped.load(tmpFile);
+    EXPECT_EQ(clamped.voiceMode, 2);
+}

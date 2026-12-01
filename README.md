@@ -104,6 +104,7 @@ https://github.com/user-attachments/assets/c95a33fa-b7e2-41ac-b8ba-79bb7edf997f
 ### Platform
 - Desktop: Linux / Windows (native or MinGW cross-compile from Linux)
 - WebAssembly build via Emscripten (WebGL 2.0 / OpenGL ES 3.0)
+- Two-player multiplayer on the web (WebRTC): shared world, chat, PvP, and proximity voice chat (the other player's voice comes from where they stand, fading out by 32 blocks; push to talk, open mic or off in Settings, or `/voice`)
 - Async chunk generation + mesh builds on worker threads (native, and on the web as pthreads / Web Workers)
 - Frame profiler with GPU timer queries, per-phase breakdown (update / render / swap), memory attribution, and optional Tracy client integration
 
@@ -180,6 +181,7 @@ make -C build tests && ./build/tests
 | **1 – 0** | Select hotbar slot |
 | **Scroll** | Cycle hotbar |
 | **E** | Toggle inventory |
+| **V** (hold, multiplayer) | Talk (push to talk; Settings or `/voice` switch to open mic / off) |
 | **X** | Wireframe (desktop only) |
 | **F12** | Fullscreen (desktop only) |
 | **Esc** (desktop) / **M** (web) | Pause menu |
