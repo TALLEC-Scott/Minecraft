@@ -2066,6 +2066,18 @@ int main(int argc, char* argv[]) {
                 else glfwPollEvents();
             };
 
+#ifdef __EMSCRIPTEN__
+            // Phone rotated / page resized: refit the Auto resolution. Before
+            // the menu states, which end the frame early.
+            if (g_touchMode && gameSettings.resolutionIndex == 0) {
+                static int lastInnerW = 0, lastInnerH = 0;
+                const int iw = EM_ASM_INT({ return window.innerWidth; }), ih = EM_ASM_INT({ return window.innerHeight; });
+                if (iw != lastInnerW || ih != lastInnerH) applySettings();
+                lastInnerW = iw;
+                lastInnerH = ih;
+            }
+#endif
+
             // --- Menu states ---
             // No chunk pumping in menu states — we don't know which world
             // the user will pick, so any pre-loaded chunks would usually be
@@ -3300,14 +3312,6 @@ int main(int argc, char* argv[]) {
             // Touch controls: shown only while playing; the inventory keeps
             // just its close button, so taps reach its slots.
             if (g_touchMode) {
-#ifdef __EMSCRIPTEN__
-                // Rotated / resized: refit the Auto resolution.
-                static int lastInnerW = 0, lastInnerH = 0;
-                const int iw = EM_ASM_INT({ return window.innerWidth; }), ih = EM_ASM_INT({ return window.innerHeight; });
-                if ((iw != lastInnerW || ih != lastInnerH) && gameSettings.resolutionIndex == 0) applySettings();
-                lastInnerW = iw;
-                lastInnerH = ih;
-#endif
                 touch_overlay::State ts;
                 ts.playing = currentState == GameState::Playing && !player.isDead() && !(g_chat && g_chat->isOpen());
                 ts.inventoryOpen = inventory.isOpen();

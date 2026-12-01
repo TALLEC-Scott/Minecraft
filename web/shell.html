@@ -92,6 +92,17 @@
         body.touch canvas { position: fixed; left: 0; top: 0; width: 100vw !important; height: 100vh !important;
                             height: 100dvh !important; touch-action: none; }
         body.touch #info { display: none; }
+        /* Played in landscape, like Minecraft's mobile edition: a phone
+           held upright gets asked to turn. */
+        #rotate { display: none; }
+        @media (orientation: portrait) {
+            body.touch #rotate { display: flex; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 30;
+                                 background: #1a1a1a; color: #ddd; font: bold 20px monospace; text-align: center;
+                                 align-items: center; justify-content: center; padding: 24px; }
+        }
+        /* ?debug / ?audiodebug: the console on screen (phones have none). */
+        #debugLog { position: fixed; left: 4px; top: 4px; max-width: 70vw; z-index: 40; pointer-events: none;
+                    font: 11px monospace; color: #ff8; background: rgba(0, 0, 0, 0.6); white-space: pre-wrap; padding: 4px; }
         #info {
             position: fixed;
             bottom: 6px;
@@ -118,6 +129,7 @@
     <div id="status"><span id="statusText">Loading game...</span></div>
     <div id="progressWrap"><div id="progressFill"></div></div>
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="rotate">Turn your phone sideways to play</div>
     <div id="info">Click to capture mouse — M pause — R sprint — Double-Space toggle fly — Shift descend</div>
     <script>
         // iPhone / iPad Safari has no Pointer Lock API, and Emscripten's GLFW
@@ -125,6 +137,25 @@
         // stopped the game at startup. No-ops: on touch there's no cursor.
         if (!document.exitPointerLock) document.exitPointerLock = function() {};
         if (!HTMLCanvasElement.prototype.requestPointerLock) HTMLCanvasElement.prototype.requestPointerLock = function() {};
+        // ?debug / ?audiodebug: mirror console messages and errors on screen.
+        if (/[?&](debug|audiodebug)(=|&|$)/.test(location.search)) {
+            var debugLines = [], debugBox = null;
+            var debugShow = function(kind, args) {
+                debugLines.push(kind + Array.prototype.map.call(args, String).join(' '));
+                if (debugLines.length > 14) debugLines.shift();
+                if (!debugBox) {
+                    debugBox = document.createElement('div');
+                    debugBox.id = 'debugLog';
+                    document.body.appendChild(debugBox);
+                }
+                debugBox.textContent = debugLines.join('\n');
+            };
+            ['log', 'warn', 'error'].forEach(function(k) {
+                var orig = console[k];
+                console[k] = function() { debugShow(k === 'log' ? '' : k + ': ', arguments); orig.apply(console, arguments); };
+            });
+            window.addEventListener('error', function(e) { debugShow('error: ', [e.message]); });
+        }
         // Touch devices: a finger pointer, and touch points or touch events.
         if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches &&
             ((navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window))

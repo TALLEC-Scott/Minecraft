@@ -28,8 +28,18 @@ void TouchControls::startBreaking() {
     breaking_ = true;
 }
 
+void TouchControls::hitStart() {
+    hitHeld_ = true;
+    startBreaking();
+}
+
+void TouchControls::hitEnd() {
+    hitHeld_ = false;
+    stopBreakingIfIdle();
+}
+
 void TouchControls::stopBreakingIfIdle() {
-    if (!breaking_) return;
+    if (!breaking_ || hitHeld_) return;
     for (const auto& [id, t] : world_)
         if (t.kind == Kind::Breaking) return;
     out_.mouseButton(0, false);
@@ -108,6 +118,7 @@ void TouchControls::releaseAll() {
     for (const auto& [id, t] : world_)
         if (t.kind == Kind::Hotbar) out_.key(t.hotbarKey, false);
     world_.clear();
+    hitHeld_ = false;
     if (breaking_) out_.mouseButton(0, false);
     breaking_ = false;
     if (clickUntil_ >= 0.0) out_.mouseButton(1, false);

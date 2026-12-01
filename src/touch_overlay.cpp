@@ -43,19 +43,21 @@ EM_JS(void, tov_install_dom, (), {
         "#tKnob{position:absolute;left:43px;top:43px;width:64px;height:64px;border-radius:50%;" +
         "background:rgba(255,255,255,0.45)}" +
         "#tJump{right:34px;bottom:44px;width:88px;height:88px}" +
+        "#tHit{right:44px;bottom:148px;width:74px;height:74px}" +
         "#tDown{right:138px;bottom:34px;width:66px;height:66px;display:none}" +
         "#tPause{right:16px;top:16px;width:54px;height:54px}" +
         "#tInv{right:82px;top:16px;width:54px;height:54px}" +
         "#tTalk{right:148px;top:16px;width:54px;height:54px;display:none}" +
         "#touchUi.flying #tDown,#touchUi.mp #tTalk{display:flex}" +
         "#touchUi.inv #tWorld,#touchUi.inv #tStick,#touchUi.inv #tJump,#touchUi.inv #tDown," +
-        "#touchUi.inv #tTalk,#touchUi.inv #tPause{display:none}";
+        "#touchUi.inv #tTalk,#touchUi.inv #tPause,#touchUi.inv #tHit{display:none}";
     document.head.appendChild(css);
 
     var ui = document.createElement("div");
     ui.id = "touchUi";
     ui.innerHTML = "<div id='tWorld'></div><div id='tStick'><div id='tKnob'></div></div>" +
                    "<div class='tBtn' id='tJump' data-key='32'>Jump</div>" +
+                   "<div class='tBtn' id='tHit' data-hit='1'>Hit</div>" +
                    "<div class='tBtn' id='tDown' data-key='16'>Down</div>" +
                    "<div class='tBtn' id='tPause' data-key='77'>II</div>" +
                    "<div class='tBtn' id='tInv' data-key='69'>Inv</div>" +
@@ -122,16 +124,17 @@ EM_JS(void, tov_install_dom, (), {
     stick.addEventListener("touchcancel", endStick, {passive : false});
 
     ui.querySelectorAll(".tBtn").forEach(function(b) {
-        var code = parseInt(b.getAttribute("data-key"), 10);
+        var hit = b.getAttribute("data-hit") === "1", code = parseInt(b.getAttribute("data-key"), 10);
+        var press = function(down) { if (hit) _tov_hit(down); else _tov_button(code, down); };
         b.addEventListener("touchstart", function(e) {
             e.preventDefault();
             b.classList.add("down");
-            _tov_button(code, 1);
+            press(1);
         }, {passive : false});
         var up = function(e) {
             e.preventDefault();
             b.classList.remove("down");
-            _tov_button(code, 0);
+            press(0);
             wakeAudio();
         };
         b.addEventListener("touchend", up, {passive : false});
@@ -224,6 +227,14 @@ EMSCRIPTEN_KEEPALIVE void tov_stick(float nx, float ny, int end) {
         g_controls->stickEnd();
     else
         g_controls->stickMove(nx, ny);
+}
+EMSCRIPTEN_KEEPALIVE void tov_hit(int down) {
+    using touch_overlay::g_controls;
+    if (!g_controls) return;
+    if (down)
+        g_controls->hitStart();
+    else
+        g_controls->hitEnd();
 }
 EMSCRIPTEN_KEEPALIVE void tov_button(int keyCode, int down) {
     using touch_overlay::g_controls;

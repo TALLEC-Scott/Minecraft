@@ -13,6 +13,7 @@
 //   world: quick tap   -> right click (use / place)
 //   world: hold still  -> left button held until lifted (break / attack)
 //   world: on hotbar   -> that slot's number key
+//   Hit button         -> left button held while touched (attack / mine)
 //
 // Pure (no GL, no DOM), so it is unit-tested with a fake TouchOutput.
 
@@ -74,6 +75,11 @@ class TouchControls {
     void buttonStart(int keyCode) { out_.key(keyCode, true); }
     void buttonEnd(int keyCode) { out_.key(keyCode, false); }
 
+    // The Hit button: the left button, held while touched. Shares it with
+    // hold-to-break, so neither lets go while the other still holds it.
+    void hitStart();
+    void hitEnd();
+
     // World layer touches, in canvas pixels.
     void worldStart(int id, float x, float y, double now);
     void worldMove(int id, float x, float y, double now);
@@ -98,7 +104,8 @@ class TouchControls {
     std::map<int, WorldTouch> world_;
     bool stickKeys_[5] = {}; // W A S D R held
     double clickUntil_ = -1.0; // right click held until
-    bool breaking_ = false;
+    bool breaking_ = false;   // left button down (hold-to-break or Hit)
+    bool hitHeld_ = false;
 
     void setStickKey(int index, int keyCode, bool down);
     void startBreaking();

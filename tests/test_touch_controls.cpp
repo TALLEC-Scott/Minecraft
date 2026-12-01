@@ -141,6 +141,30 @@ TEST(TouchControls, ButtonsHoldTheirKey) {
     EXPECT_FALSE(r.held(key::SPACE));
 }
 
+TEST(TouchControls, HitButtonHoldsTheLeftButton) {
+    Recorder r;
+    TouchControls c(r);
+    c.hitStart();
+    EXPECT_TRUE(r.mouse[0]) << "attacks at once, no hold delay";
+    c.hitEnd();
+    EXPECT_FALSE(r.mouse[0]);
+}
+
+TEST(TouchControls, HitAndHoldToBreakShareTheLeftButton) {
+    Recorder r;
+    TouchControls c(r);
+    c.worldStart(1, 500, 300, 0.0);
+    c.tick(1.0); // holding the world: breaking
+    c.hitStart();
+    c.hitEnd();
+    EXPECT_TRUE(r.mouse[0]) << "still held by the finger on the world";
+    c.hitStart();
+    c.worldEnd(1, 2.0);
+    EXPECT_TRUE(r.mouse[0]) << "still held by the Hit button";
+    c.hitEnd();
+    EXPECT_FALSE(r.mouse[0]);
+}
+
 TEST(TouchControls, ReleaseAllLetsGoOfEverything) {
     Recorder r;
     TouchControls c(r);
